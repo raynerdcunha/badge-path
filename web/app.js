@@ -721,7 +721,7 @@ function clearAll() {
 // ---- live refresh: ask the API again every POLL_MS and redraw only if something changed ----
 const POLL_MS = Number(window.POLL_MS) || 5000;
 const liveEl = $('live'), liveText = $('liveText'), liveBtn = $('liveBtn');
-let seq = 0, liveTimer = null, lastFetchAt = 0, lastJson = '', lastData = null;
+let seq = 0, liveTimer = null, lastFetchAt = 0, lastOkAt = 0, lastJson = '', lastData = null;
 let paused = false, failures = 0, refreshing = false;
 
 const SERVER_QUOTA = 5;
@@ -956,7 +956,7 @@ function keepKnown(prev, next) {
 
 function drawLive() {
   if (!liveTimer) return;
-  const secs = Math.max(0, Math.round((Date.now() - lastFetchAt) / 1000));
+  const secs = Math.max(0, Math.round((Date.now() - lastOkAt) / 1000));
   liveEl.classList.toggle('off', paused || document.hidden);
   if (paused) liveText.textContent = 'Paused';
   else if (document.hidden) liveText.textContent = 'Paused while this tab is hidden';
@@ -974,6 +974,7 @@ function tickLive() {
 function startLive() {
   stopLive();
   lastFetchAt = Date.now();
+  lastOkAt = lastFetchAt;
   paused = false;
   failures = 0;
   liveEl.hidden = false;
@@ -1004,6 +1005,7 @@ async function refresh() {
     }
     renderNotice(data);
     lastFetchAt = Date.now();
+    if (!data.notice) lastOkAt = lastFetchAt;
   } catch (e) {
     if (mine !== seq) return;
     failures += 1;
