@@ -4,8 +4,7 @@
 
 const { Cache } = require('./cache');
 
-const UA = 'github-badge-tracker (local project)';
-// Every outbound request gets a deadline so one stuck GitHub call cannot hang all callers sharing it.
+const UA = 'Badgepath (+https://badge-path.vercel.app)';
 const blocked = new Map();
 
 function limitKey(url) {
@@ -33,6 +32,7 @@ function limitError(seconds) {
   return err;
 }
 
+// Every outbound request gets a deadline so one stuck GitHub call cannot hang all callers sharing it.
 async function gfetch(url, opts) {
   const key = limitKey(url);
   const until = blocked.get(key) || 0;
