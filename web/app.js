@@ -726,7 +726,9 @@ let paused = false, failures = 0, refreshing = false;
 
 const SERVER_QUOTA = 5;
 const HOUR_MS = 36e5;
+const COUNTS_MS = 20e3;
 const apiCache = new Map();
+const countsCache = new Map();
 let serverMode = false;
 
 function serverList() {
@@ -777,11 +779,7 @@ async function loadApiParts(user) {
   const pages = Math.min(needed, 20);
   const calls = Array.from({ length: pages }, (_, i) =>
     settle(ghJson(base + 'users/' + user + '/repos?per_page=100&type=owner&page=' + (i + 1))));
-  const [merged, yolo, ...rest] = await Promise.all([
-    settle(ghJson(base + 'search/issues?per_page=1&q=author:' + user + '+type:pr+is:merged')),
-    settle(ghJson(base + 'search/issues?per_page=1&q=author:' + user + '+type:pr+is:merged+review:none')),
-    ...calls,
-  ]);
+  const rest = await Promise.all(calls);
 
   const out = { profile: null, stats: {}, languages: [], topRepos: [], notice: null };
   const failed = [];
@@ -792,8 +790,6 @@ async function loadApiParts(user) {
     if (r.error && r.error.limited) waits.push(r.error.retryAfter);
   };
   note('profile', prof);
-  note('merged', merged);
-  note('yolo', yolo);
   note('repos', rest[0]);
   rest.slice(1).forEach((r) => note(null, r));
 
@@ -806,8 +802,6 @@ async function loadApiParts(user) {
     out.stats.publicRepos = p.public_repos;
     out.stats.followers = p.followers;
   }
-  out.stats.mergedPRs = merged.ok ? merged.value.total_count : null;
-  out.stats.yoloPRs = yolo.ok ? yolo.value.total_count : null;
 
   if (rest[0].ok) {
     const own = rest.filter((r) => r.ok).flatMap((r) => r.value).filter((r) => !r.fork);
@@ -844,20 +838,74 @@ async function loadApiParts(user) {
   return out;
 }
 
+async function loadCounts(user) {
+  const url = 'https://api.github.com/search/issues?per_page=1&q=author:' + user + '+type:pr+is:merged';
+  const [merged, yolo] = await Promise.all([
+    settle(ghJson(url)),
+    settle(ghJson(url + '+review:none')),
+  ]);
+  const failed = [];
+  const waits = [];
+  [['merged', merged], ['yolo', yolo]].forEach(([name, r]) => {
+    if (r.ok) return;
+    failed.push(name);
+    if (r.error && r.error.limited) waits.push(r.error.retryAfter);
+  });
+  return {
+    stats: {
+      mergedPRs: merged.ok ? merged.value.total_count : null,
+      yoloPRs: yolo.ok ? yolo.value.total_count : null,
+    },
+    notice: failed.length ? {
+      kind: waits.length ? 'rate_limit' : 'unavailable',
+      retryAfter: waits.length ? Math.max(10, ...waits) : null,
+      missing: failed,
+      source: 'browser',
+    } : null,
+  };
+}
+
+function lifetime(notice, quietMs) {
+  if (!notice) return quietMs;
+  return notice.retryAfter ? notice.retryAfter * 1000 : 60e3;
+}
+
+function fromCache(map, key, now) {
+  const hit = map.get(key);
+  if (!hit || now >= hit.until) return null;
+  const n = hit.value.notice;
+  if (!n || !n.retryAfter) return hit.value;
+  const left = Math.max(1, Math.ceil((hit.until - now) / 1000));
+  return Object.assign({}, hit.value, { notice: Object.assign({}, n, { retryAfter: left }) });
+}
+
+async function cachedLoad(map, key, quietMs, load) {
+  const now = Date.now();
+  const hit = fromCache(map, key, now);
+  if (hit) return hit;
+  const value = await load();
+  map.set(key, { value, until: now + lifetime(value.notice, quietMs) });
+  return value;
+}
+
+function joinParts(parts, counts) {
+  const notices = [parts.notice, counts.notice].filter(Boolean);
+  const notice = notices.length ? {
+    kind: notices.some((n) => n.kind === 'rate_limit') ? 'rate_limit' : 'unavailable',
+    retryAfter: notices.some((n) => n.retryAfter) ? Math.max(...notices.map((n) => n.retryAfter || 0)) : null,
+    missing: [...new Set(notices.flatMap((n) => n.missing))],
+    source: 'browser',
+  } : null;
+  return Object.assign({}, parts, { stats: Object.assign({}, parts.stats, counts.stats), notice });
+}
+
 async function browserApi(user) {
   const key = user.toLowerCase();
-  const now = Date.now();
-  const hit = apiCache.get(key);
-  if (hit && now < hit.until) {
-    if (!hit.value.notice || !hit.value.notice.retryAfter) return hit.value;
-    const left = Math.max(1, Math.ceil((hit.until - now) / 1000));
-    return Object.assign({}, hit.value, { notice: Object.assign({}, hit.value.notice, { retryAfter: left }) });
-  }
-  const value = await loadApiParts(user);
-  const n = value.notice;
-  const ttl = !n ? HOUR_MS : n.retryAfter ? n.retryAfter * 1000 : 60e3;
-  apiCache.set(key, { value, until: now + ttl });
-  return value;
+  const [parts, counts] = await Promise.all([
+    cachedLoad(apiCache, key, HOUR_MS, () => loadApiParts(user)),
+    cachedLoad(countsCache, key, COUNTS_MS, () => loadCounts(user)),
+  ]);
+  return joinParts(parts, counts);
 }
 
 function mergeApi(data, api) {
