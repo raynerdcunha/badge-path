@@ -9,7 +9,7 @@ module.exports = async (req, res) => {
   const send = (status, body, cache) => {
     res.statusCode = status;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    // Vercel's edge keeps a result for 30 s, so many visitors share one lookup.
+    // Vercel's edge keeps a result for 30 s and may serve it stale for 120 s more while it refreshes, so many visitors share one lookup.
     res.setHeader('Cache-Control', cache || 'no-store');
     res.end(JSON.stringify(body));
   };

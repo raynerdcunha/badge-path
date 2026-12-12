@@ -16,7 +16,7 @@ Badgepath is a lightweight GitHub achievement tracker. Enter a GitHub username o
 - **Profile statistics** — includes public repositories, followers, contributions, and contribution streaks.
 - **Repository insights** — highlights top repositories and language distribution.
 - **Profile highlights** — displays supported GitHub profile highlights separately from achievements.
-- **Live refresh** — periodically refreshes the profile data, with a pause control.
+- **Live refresh** — re-checks the pull-request counts about every 30 seconds and keeps the profile and repository details for an hour, with a pause control.
 - **Forgiving addresses** — `/username` opens that profile, and any other address that is not a real page or a valid username returns to the home page.
 - **Light and dark themes** — switch with the theme button; your choice is remembered in the browser.
 - **Responsive interface** — works on desktop and mobile, with a print-friendly layout.
@@ -136,7 +136,7 @@ Add `&api=skip` to leave GitHub's API out of the lookup. The response then has `
 | `500` | Something unexpected went wrong. The response never contains details |
 | `502` | GitHub returned an error or was unreachable |
 
-Responses on Vercel are cached at the edge for 30 seconds. `/api/` is closed to search engines.
+Responses on Vercel are cached at the edge for 30 seconds, and a stale copy can be served for up to 120 more seconds while it refreshes. `/api/` is closed to search engines.
 
 ### `GET /api/health`
 
@@ -150,7 +150,7 @@ Returns a simple health response:
 
 1. The browser accepts a username, `@username`, or GitHub profile URL.
 2. The frontend requests `/api/badges?user=<username>&api=skip`. The server reads the public GitHub profile page to identify achievements and profile highlights, plus the contribution graph, and does not use GitHub's API.
-3. At the same time, the visitor's own browser asks GitHub's API for the profile, the repositories (one request per 100) and two pull-request counts. A small account costs 4 requests and a 1,100-repository account about 15, out of the visitor's 60 per hour.
+3. At the same time, the visitor's own browser asks GitHub's API for the profile, the repositories (one request per 100) and two pull-request counts. A small account costs 4 requests and a 1,100-repository account about 15, out of the visitor's 60 per hour. The profile and repositories are kept for an hour, while the two pull-request counts are asked again on every refresh, about every 30 seconds. GitHub rate limits its search requests separately from the 60 per hour.
 4. If GitHub says the visitor's limit is reached, the frontend asks the server for the full lookup instead, up to 5 times per hour per browser. After that it shows a countdown and loads the missing numbers when it ends.
 5. The frontend compares available counts with the thresholds in `web/badges.json`.
 6. The dashboard displays estimated progress alongside the achievement status GitHub actually shows.
