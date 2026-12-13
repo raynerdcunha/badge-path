@@ -17,6 +17,8 @@ node run-all.js
 npm test
 ```
 
+If you have `make`, `make start` and `make test` run the same two commands.
+
 `npm test` lists the test files one by one on purpose. Node's test runner only understands patterns like `server/test/*.test.js` from Node 21 onwards, so a pattern would fail on Node 20. When you add a test file, add it to the `test` script in `package.json`.
 
 ## How the project is built
