@@ -246,6 +246,6 @@ The code is released under the [MIT License](LICENSE.md). [NOTICE.md](NOTICE.md)
 
 ## 🙌 Credits
 
-Maintained by the GitHub account [raynerdcunha](https://github.com/raynerdcunha).
+Created by **Rayner Dcunha**.
 
 Badgepath is an independent project and is **not affiliated with, endorsed by, or sponsored by GitHub**. GitHub and GitHub achievement names and artwork are the property of their respective owners.
