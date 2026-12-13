@@ -1,3 +1,5 @@
+![Badgepath: your next GitHub badge is closer than you think](https://badge-path.vercel.app/og-preview.png)
+
 # 🏅 Badgepath
 
 **Track your GitHub achievements. Discover your progress. Reach the next tier.** 🚀
