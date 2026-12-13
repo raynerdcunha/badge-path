@@ -4,4 +4,4 @@ Be respectful. Disagree with ideas, not people. Harassment, insults, discriminat
 
 Maintainers may edit or remove comments, issues and pull requests that break these rules, and may block anyone who keeps breaking them.
 
-To report a problem, use the [contact form](https://www.raynerdcunha.com/contact).
+To report a problem, [open an issue](https://github.com/raynerdcunha/badge-path/issues), or use [GitHub private reporting](https://github.com/raynerdcunha/badge-path/security/advisories/new) for anything sensitive.

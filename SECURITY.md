@@ -1,6 +1,6 @@
 # Security policy
 
-If you find a security problem in Badgepath (https://badge-path.vercel.app) or in this repository, please report it privately through the [contact form](https://www.raynerdcunha.com/contact) and include "Security" in the subject. Please don't open a public issue for a vulnerability.
+If you find a security problem in Badgepath (https://badge-path.vercel.app) or in this repository, please report it privately through [GitHub private vulnerability reporting](https://github.com/raynerdcunha/badge-path/security/advisories/new). Please don't open a public issue for a vulnerability.
 
 You'll get a reply as soon as I can. Please give me reasonable time to fix the problem before sharing details publicly.
 
