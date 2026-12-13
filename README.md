@@ -226,7 +226,7 @@ The tests cover GitHub page parsing, contribution streak calculations, caching, 
 
 ## 🔒 Privacy and security
 
-Full details and the reasons behind each choice are in [SECURITY.md](SECURITY.md). To report a problem privately, use the contact form named there.
+Full details and the reasons behind each choice are in [SECURITY.md](SECURITY.md). To report a problem privately, use the private vulnerability reporting link named there.
 
 - No GitHub login is requested, and there are no cookies or analytics. Your browser saves your light or dark theme choice, and, for one hour, a short list of the usernames you looked up through the server (used only to count your 5 free server lookups).
 - The application looks up public GitHub information only.
