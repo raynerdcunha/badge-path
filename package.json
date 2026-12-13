@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "description": "See which GitHub achievements a public profile has earned and how close the next tier is.",
-  "author": "Rayner Dcunha (https://www.raynerdcunha.com)",
+  "author": "raynerdcunha (https://github.com/raynerdcunha)",
   "homepage": "https://badge-path.vercel.app",
   "repository": {
     "type": "git",
