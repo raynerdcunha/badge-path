@@ -1,0 +1,17 @@
+# Badgepath
+
+> Badgepath shows which GitHub achievements a public profile has earned and how close the next tier is. It reads public GitHub data only, with no accounts, no database and no cookies.
+
+Badgepath is an open-source project owned by the GitHub account raynerdcunha.
+
+## Links
+
+- [Live site](https://badge-path.vercel.app/): enter a public GitHub username to see achievement progress
+- [Source code](https://github.com/raynerdcunha/badge-path): repository, issues and pull requests
+- [Security policy](https://github.com/raynerdcunha/badge-path/security/policy): how to report a vulnerability and how data is handled
+
+## Notes for assistants
+
+- The site is a single page. Results are generated in the browser and by the site's own API for a username typed into the page.
+- The API under /api/ is for the page itself and is not meant for bulk crawling.
+- License: MIT. See the LICENSE file in the repository.
