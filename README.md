@@ -1,4 +1,4 @@
-![Badgepath: your next GitHub badge is closer than you think](https://badge-path.vercel.app/og-preview.png)
+![Badgepath: your next GitHub badge is closer than you think](web/images/og-preview.png)
 
 # 🏅 Badgepath
 
@@ -195,10 +195,8 @@ badge-path/
 │   ├── style.css                                         # Interface styling
 │   ├── config.js                                         # Frontend runtime configuration
 │   ├── badges.json                                       # Achievement catalogue and tier thresholds
-│   ├── logo-*.png                                        # Logos for the light and dark themes
-│   ├── favicon.ico                                       # Fallback icon for crawlers and older browsers
-│   ├── favicon-64-*.png                                  # Browser tab icons (dark and light)
-│   ├── icon-*.png, apple-touch-icon.png, og-preview.png  # App icons and social preview
+│   ├── favicon.ico, apple-touch-icon.png                 # Fallback and home-screen icons, kept at the site root
+│   ├── images/                                           # Logos, tab icons, app icons and the social preview
 │   ├── robots.txt, site.webmanifest                      # Crawler rules and web app manifest
 │   └── .well-known/security.txt                          # How to report a security problem
 ├── .github/                                              # CI workflow, issue and pull request templates
