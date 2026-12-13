@@ -74,6 +74,18 @@ node web-server.js
 
 The API listens on `http://localhost:3001` and the web page listens on `http://localhost:5173`.
 
+### 🛠️ With make
+
+If you have `make`, the same commands are available as targets:
+
+| Command | Runs |
+|---|---|
+| `make start` | `npm start`, which starts the API and web server together |
+| `make api` | `npm run server`, the API only |
+| `make web` | `npm run web`, the web page only |
+| `make test` | `npm test` |
+| `make install` | `npm install`, which has nothing to fetch because there are no dependencies |
+
 ## ⚙️ Configuration
 
 The application works without a `.env` file.
@@ -197,7 +209,8 @@ badge-path/
 │   ├── badges.json                                       # Achievement catalogue and tier thresholds
 │   ├── favicon.ico, apple-touch-icon.png                 # Fallback and home-screen icons, kept at the site root
 │   ├── images/                                           # Logos, tab icons, app icons and the social preview
-│   ├── robots.txt, site.webmanifest                      # Crawler rules and web app manifest
+│   ├── robots.txt, sitemap.xml, site.webmanifest         # Crawler rules, sitemap and web app manifest
+│   ├── llms.txt, humans.txt                              # Plain-text notes for AI tools and for people
 │   └── .well-known/security.txt                          # How to report a security problem
 ├── .github/                                              # CI workflow, issue and pull request templates
 ├── .gitattributes                                        # Keeps line endings consistent (LF)
@@ -206,6 +219,7 @@ badge-path/
 ├── web-server.js                                         # Local static web server for the web folder
 ├── run-all.js                                            # Starts the local API and web servers
 ├── start.bat                                             # Windows launcher
+├── Makefile                                              # Shortcuts for the npm scripts: make start, test, web, api
 ├── package.json                                          # Scripts, Node version and project details
 ├── vercel.json                                           # Vercel deployment configuration and security headers
 ├── LICENSE.md, NOTICE.md                                 # MIT license and what it does not cover
@@ -219,6 +233,8 @@ Run the test suite from the project root:
 ```bash
 npm test
 ```
+
+`make test` runs the same command.
 
 `npm test` lists the test files one by one. Node's test runner only understands patterns like `server/test/*.test.js` from Node 21 onwards, so a pattern would fail on Node 20, and pointing `node --test` at the `server/` folder can hang on newer Node versions. When you add a test file, add it to the `test` script in `package.json`. The same tests run on every push in GitHub Actions on Node 20 and 22.
 
