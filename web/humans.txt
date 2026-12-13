@@ -1,0 +1,10 @@
+/* PROJECT */
+Name: Badgepath
+Owner: GitHub account raynerdcunha
+Source: https://github.com/raynerdcunha/badge-path
+License: MIT
+
+/* SITE */
+Last update: 2026/12/13
+Language: English
+Standards: HTML5, CSS3, JavaScript
