@@ -110,7 +110,7 @@ function parseHighlights(html) {
 // GitHub's per-badge detail fragment: when it was first unlocked, and which event unlocked each tier.
 // Returns { firstUnlocked: ISO string | null, events: [{ text, label, url }] } (events are in tier order).
 function parseAchievementDetail(html) {
-  const decode = (s) => s.replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  const decode = (s) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
   const t = html.match(/<relative-time\b[^>]*\bdatetime="([^"]+)"/);
   const first = t && !Number.isNaN(Date.parse(t[1])) ? new Date(t[1]).toISOString() : null;
   const i = html.search(/>\s*History\s*</);
