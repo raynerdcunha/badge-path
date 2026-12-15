@@ -94,14 +94,18 @@ function parseAchievements(html) {
   return [...found.values()];
 }
 
+function decodeEntities(s) {
+  return s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
 // The "Highlights" list in the profile sidebar (Pro, Developer Program Member, ...). Returns [text].
 function parseHighlights(html) {
   const m = html.match(/<h2[^>]*>\s*Highlights\s*<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/);
   if (!m) return [];
   const out = [];
   for (const li of m[1].match(/<li\b[\s\S]*?<\/li>/g) || []) {
-    const text = li.replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]+>/g, ' ')
-      .replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    const text = decodeEntities(li.replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ').trim();
     if (text && !out.includes(text)) out.push(text);
   }
   return out;
@@ -110,7 +114,7 @@ function parseHighlights(html) {
 // GitHub's per-badge detail fragment: when it was first unlocked, and which event unlocked each tier.
 // Returns { firstUnlocked: ISO string | null, events: [{ text, label, url }] } (events are in tier order).
 function parseAchievementDetail(html) {
-  const decode = (s) => s.replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+  const decode = (s) => decodeEntities(s).trim();
   const t = html.match(/<relative-time\b[^>]*\bdatetime="([^"]+)"/);
   const first = t && !Number.isNaN(Date.parse(t[1])) ? new Date(t[1]).toISOString() : null;
   const i = html.search(/>\s*History\s*</);

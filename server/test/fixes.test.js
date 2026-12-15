@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Cache } = require('../src/cache');
-const { parseAchievements, parseAchievementDetail } = require('../src/github');
+const { parseAchievements, parseAchievementDetail, parseHighlights } = require('../src/github');
 
 test('failed keys are forgotten after the failure window', async () => {
   let t = 0;
@@ -23,6 +23,11 @@ test('event links with dot segments are dropped', () => {
   const html = '> History <div><a href="/../../x/pull/1">t</a> · <span>did it</span>';
   const { events } = parseAchievementDetail(html);
   assert.ok(events.every((e) => e.url === null));
+});
+
+test('highlight text has its HTML entities decoded once', () => {
+  const html = '<h2>Highlights</h2><ul><li><svg></svg> Developer &amp; Member &#39;x&#39; &quot;q&quot; &amp;lt;</li></ul>';
+  assert.deepStrictEqual(parseHighlights(html), ['Developer & Member \'x\' "q" &lt;']);
 });
 
 test('stale data is not served after the maximum stale age', async () => {
