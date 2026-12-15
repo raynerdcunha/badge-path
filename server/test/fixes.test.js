@@ -269,3 +269,55 @@ test('fetchContributions maps unknown users, failures, limits and unknown pages 
   }
   gh.resetLimits();
 });
+
+function prEvents(owner, n) {
+  return Array.from({ length: n }, (_, i) =>
+    `<div><div><svg/></div><div><a href="/${owner}/repo/pull/${i + 1}">${owner}/repo#${i + 1}</a> · <span>${i + 1}th pull request merged</span></div></div>`).join('');
+}
+
+function prMock(user, owner, n, prHandler) {
+  return mockGithub((url, opts) => {
+    if (url === 'https://github.com/' + user) return new Response('<img alt="Achievement: Pull Shark" src="https://github.githubassets.com/assets/pull-shark-silver-0643f87ac9fd.png">', { status: 200 });
+    if (url.includes('/achievements/pull-shark/detail')) return new Response('<h4>History</h4>' + prEvents(owner, n), { status: 200 });
+    if (url.startsWith('https://api.github.com/repos/')) return prHandler(url, opts);
+    return new Response('', { status: 404 });
+  });
+}
+
+test('merged-PR dates are looked up for at most eight pull requests', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = prMock('pralpha', 'alpha', 10, () => Response.json({ merged_at: '2024-03-01T12:00:00Z' }));
+  try {
+    const r = await gh.lookup('pralpha');
+    const pulls = m.calls.filter((u) => u.includes('/pulls/'));
+    assert.strictEqual(pulls.length, 8);
+    assert.strictEqual(r.earned[0].events.filter((e) => e.date).length, 8);
+  } finally {
+    m.restore();
+    gh.resetLimits();
+  }
+});
+
+test('merged-PR lookups share one time budget and skip the rest when it runs out', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const hang = (url, opts) => new Promise((resolve, reject) => {
+    const fail = () => reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    opts.signal.addEventListener('abort', fail);
+    setTimeout(fail, 2000);
+  });
+  const m = prMock('prbeta', 'beta', 10, hang);
+  try {
+    const started = Date.now();
+    const r = await gh.lookup('prbeta', { prBudgetMs: 300 });
+    const took = Date.now() - started;
+    assert.ok(took >= 250 && took < 1500, 'took ' + took + ' ms');
+    assert.ok(m.calls.filter((u) => u.includes('/pulls/')).length <= 8);
+    assert.ok(r.earned[0].events.every((e) => !e.date));
+    assert.strictEqual(r.earned[0].events.length, 10);
+  } finally {
+    m.restore();
+    gh.resetLimits();
+  }
+});

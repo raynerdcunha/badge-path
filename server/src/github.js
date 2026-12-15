@@ -370,11 +370,16 @@ async function lookup(user, opts = {}) {
   // For events that are public pull requests, add the date that PR was merged (a PR's merge date never
   // changes, so it is cached for a month). Capped so a badge-heavy profile cannot burn the API limit.
   let budget = 8;
+  const prEnd = Date.now() + (opts.prBudgetMs || 4000);
   await Promise.allSettled(earned.flatMap((e) => (e.events || []).map(async (ev) => {
     const m = ev.url && ev.url.match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/);
-    if (opts.skipApi || !m || !NO_DOTS(ev.url) || budget <= 0) return;
-    if (!cache.has('pr:' + ev.url)) budget -= 1;
-    const j = await cache.get('pr:' + ev.url, TTL.pr, () => getJson(`https://api.github.com/repos/${m[1]}/${m[2]}/pulls/${m[3]}`));
+    if (opts.skipApi || !m || !NO_DOTS(ev.url)) return;
+    const key = 'pr:' + ev.url;
+    if (!cache.isFresh(key, TTL.pr)) {
+      if (budget <= 0 || prEnd - Date.now() <= 0) return;
+      budget -= 1;
+    }
+    const j = await cache.get(key, TTL.pr, () => getJson(`https://api.github.com/repos/${m[1]}/${m[2]}/pulls/${m[3]}`, { timeoutMs: prEnd - Date.now() }));
     if (j && j.merged_at && !Number.isNaN(Date.parse(j.merged_at))) ev.date = new Date(j.merged_at).toISOString();
   })));
   return Object.assign({ user, earned, highlights: page.highlights }, data);
