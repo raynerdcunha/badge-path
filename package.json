@@ -25,7 +25,7 @@
     "start": "node run-all.js",
     "server": "node server/server.js",
     "web": "node web-server.js",
-    "test": "node --test server/test/fixes.test.js server/test/github.test.js server/test/server.test.js server/test/cache.test.js"
+    "test": "node --test server/test/fixes.test.js server/test/github.test.js server/test/server.test.js server/test/cache.test.js server/test/api-badges.test.js"
   },
   "engines": {
     "node": ">=20"
