@@ -37,7 +37,13 @@ async function gfetch(url, opts) {
   const key = limitKey(url);
   const until = blocked.get(key) || 0;
   if (Date.now() < until) throw limitError(Math.ceil((until - Date.now()) / 1000));
-  const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(10000) }, opts));
+  let r;
+  try {
+    r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(10000) }, opts));
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new HttpError(504, 'GitHub took too long to answer. Try again.');
+    throw e;
+  }
   if (isLimited(r)) {
     const seconds = waitSeconds(r);
     blocked.set(key, Date.now() + seconds * 1000);
