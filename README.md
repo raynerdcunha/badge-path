@@ -1,267 +1,161 @@
-![Badgepath: your next GitHub badge is closer than you think](web/images/og-preview.png)
+# Badgepath
 
-# 🏅 Badgepath
+Badgepath shows which GitHub achievements a public profile has earned, how close each one is to its next tier, and the public activity behind the progress numbers. Live site: https://badge-path.vercel.app
 
-**Track your GitHub achievements. Discover your progress. Reach the next tier.** 🚀
+No GitHub login, account, or token is needed to use it. It reads public GitHub data only.
 
-Badgepath is a lightweight GitHub achievement tracker. Enter a GitHub username or profile URL to explore earned achievements, estimated progress, profile statistics, and the public activity behind selected badges.
+## What it shows
 
-> Badgepath uses publicly available GitHub profile information. No GitHub login or account connection is required.
+- Achievements visible on the public profile, with the tier GitHub has awarded.
+- For tiered achievements, the current count, the next threshold, and how much is left.
+- The award status GitHub shows, kept separate from the estimated progress.
+- Profile highlights (for example Pro or Developer Program Member), when GitHub lists them.
+- Profile summary: followers, following, public repositories, merged pull requests, stars, contributions in the last year, and current and longest contribution streaks.
+- Languages across the owner's repositories, and the top three repositories by stars.
+- Unlock dates and the event behind each tier, where GitHub publishes them.
 
-## ✨ Features
+Achievements without a public count (for example Galaxy Brain or Public Sponsor) are shown as awarded or not, with no progress estimate. Pair Extraordinaire and Quickdraw are shown only when GitHub awards them. The catalogue of tiers and thresholds is in `web/badges.json`.
 
-- **Achievement overview** — displays the achievements visible on a public GitHub profile.
-- **Tier progression** — tracks Default, Bronze, Silver, and Gold tiers where GitHub provides measurable thresholds.
-- **Progress timelines** — shows current counts, the next target, and how much remains.
-- **Official award status** — keeps estimated progress separate from the badge GitHub actually displays.
-- **Achievement history** — shows available unlock dates and public pull-request events.
-- **Profile statistics** — includes public repositories, followers, contributions, and contribution streaks.
-- **Repository insights** — highlights top repositories and language distribution.
-- **Profile highlights** — displays supported GitHub profile highlights separately from achievements.
-- **Live refresh** — re-checks the pull-request counts about every 30 seconds and keeps the profile and repository details for an hour, with a pause control.
-- **Forgiving addresses** — `/username` opens that profile, and any other address that is not a real page or a valid username returns to the home page.
-- **Light and dark themes** — switch with the theme button; your choice is remembered in the browser.
-- **Responsive interface** — works on desktop and mobile, with a print-friendly layout.
+Visit `/<username>` (or `/@<username>`) to open a profile directly. An address with an invalid username shows a message and returns to the home page.
 
-## Interface
+## How the data is fetched
 
-The landing page lets you search by GitHub username. A profile page presents the account summary, statistics, achievement progress cards, and additional profile information.
+GitHub data comes from three places:
 
-## 🖥️ Run locally
+1. **Server, page reads.** `GET /api/badges?user=<name>&api=skip` makes no GitHub API calls. The server reads `github.com/<name>` for the achievements and highlights, `github.com/users/<name>/contributions` for the contribution counts and streaks, and each badge's detail fragment for the unlock date and tier events.
+2. **Browser, GitHub API.** The visitor's own browser calls `api.github.com` directly for the profile, the owner's repositories (one request per 100 repositories, up to 20 pages), and two search counts: merged pull requests, and merged pull requests with no review. A small account needs 4 requests per lookup. An account with 1,100 repositories needs 14 (1 profile, 11 repository pages, 2 searches). GitHub allows 60 unauthenticated requests per hour per IP address, so this is the visitor's own budget. The profile and repository results are kept for an hour. The search counts are kept for 20 seconds.
+3. **Server fallback.** If the browser reports that GitHub's limit has been reached, the page asks the server for the full lookup, including the API calls. Each browser can do this for up to 5 different usernames per hour. The list of those usernames is stored in the browser's `localStorage` under `bp-server` and expires after an hour. This limit is intentional: it keeps the shared server quota from being used up by one visitor.
 
-### 📋 Requirements
+Once the page has its data, it compares the counts with the thresholds in `web/badges.json` and draws the progress.
 
-- [Node.js](https://nodejs.org/) 20 or newer
-- Internet access to retrieve public GitHub data
+Refresh interval: every 30 seconds on the hosted site, and every 5 seconds when run locally (`web/config.js`). The page pauses while the tab is hidden, and a Pause button stops refreshes.
 
-There are no third-party npm dependencies.
+## Run locally
 
-### 🪟 Windows
-
-Double-click `start.bat`. It starts the API and web server and opens the site in your browser.
-
-### 💻 Any operating system
-
-From the project root, run:
+Requirements: Node.js 20 or newer, and internet access to reach GitHub.
 
 ```bash
+npm install
 node run-all.js
 ```
 
-Then open:
+Open http://localhost:5173. `run-all.js` starts the API on port 3001 and the web server on port 5173, and stops both on Ctrl+C.
 
-```text
-http://localhost:5173
-```
+Other ways to start:
 
-Press `Ctrl+C` in the terminal to stop both processes.
-
-### 🔧 Run the servers separately
-
-Open two terminal windows from the project root.
-
-Terminal 1 — API:
-
-```bash
-node server/server.js
-```
-
-Terminal 2 — web page:
-
-```bash
-node web-server.js
-```
-
-The API listens on `http://localhost:3001` and the web page listens on `http://localhost:5173`.
-
-### 🛠️ With make
-
-If you have `make`, the same commands are available as targets:
+- `start.bat` (Windows): checks for Node.js, starts `run-all.js`, and opens the browser.
+- `make start`, `make api`, `make web`: the Makefile targets listed below.
+- Two terminals: `node server/server.js` (API) and `node web-server.js` (web page).
 
 | Command | Runs |
 |---|---|
-| `make start` | `npm start`, which starts the API and web server together |
-| `make api` | `npm run server`, the API only |
-| `make web` | `npm run web`, the web page only |
+| `make install` | `npm install` |
+| `make start` | `npm start`, which runs `node run-all.js` (API and web page) |
+| `make api` | `npm run server`, which runs `node server/server.js` only |
+| `make web` | `npm run web`, which runs `node web-server.js` only |
 | `make test` | `npm test` |
-| `make install` | `npm install`, which has nothing to fetch because there are no dependencies |
 
-## ⚙️ Configuration
+### Configuration
 
-The application works without a `.env` file.
+The app runs without any configuration. To change local settings, copy `server/.env.example` to `server/.env`. The server reads it on start, and real environment variables take precedence.
 
-To customize the local API, copy `server/.env.example` to `server/.env` and change the values as needed:
+| Variable | Default | Used by | Purpose |
+|---|---|---|---|
+| `PORT` | `3001` | API | Port for the local API |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | API | Browser origins allowed to call the local API |
+| `WEB_PORT` | `5173` | Web server | Port for the local web page. Set it in the shell; the web server does not read `server/.env` |
+| `GITHUB_TOKEN` | not set | API (server side) | Optional token with no scopes, to raise the server's GitHub limit on a public host. Never put it in frontend files |
 
-| Variable | Default | Description |
-|---|:---|---|
-| `PORT` | `3001` | Port used by the local API server |
-| `ALLOWED_ORIGINS` | `http://localhost:5173`<br>`http://127.0.0.1:5173` | Browser origins allowed to call the local API, separated by commas |
-| `WEB_PORT` | `5173` | Port used by the local web server (set it in your shell; `server/.env` is not read by the web server) |
-
-Environment variables already set by the hosting environment take precedence over values in `server/.env`.
-
-### 🔑 Optional GitHub token
-
-For a public deployment, you can set `GITHUB_TOKEN` to a GitHub personal access token with **no additional scopes**. This can increase the GitHub API rate limit available to the server.
-
-Keep the token in the server environment. Never put it in frontend files or commit it to the repository.
-
-## 🚀 Deploy to Vercel
-
-The repository includes `vercel.json` and the serverless API function in `api/`.
-
-1. Push the project to GitHub.
-2. Import the repository into [Vercel](https://vercel.com/) and choose a project name (it becomes `<name>.vercel.app`).
-3. Leave every setting at its default: no Root Directory, no Output Directory override.
-4. Deploy. `vercel.json` publishes `web/` and runs the API from `api/`.
-
-The Vercel configuration serves the static frontend from `web/` and exposes the API through `/api/badges`.
-
-### 🌐 Deployment settings
-
-The page and the API are served from the same Vercel address, so no CORS or origin setting is needed.
-
-You may add `GITHUB_TOKEN` as a Vercel environment variable if GitHub's anonymous rate limit becomes a problem. Do not expose it to the browser.
-
-## 🔌 API
-
-### `GET /api/badges`
-
-Looks up a GitHub user and returns profile, achievement, statistics, and repository data.
-
-Example:
-
-```text
-/api/badges?user=octocat
-```
-
-The username must be a valid GitHub username.
-
-Add `&api=skip` to leave GitHub's API out of the lookup. The response then has `apiSkipped: true`, and profile, repository and pull-request values are empty so that a browser can fill them in. Any other value for `api` is rejected with a `400`.
-
-| Status | Meaning |
-|:---:|---|
-| `200` | Success |
-| `400` | The username is not valid, or an unknown query parameter was sent (only `user` and `api=skip` are accepted) |
-| `403` | Local server only: the browser origin is not allowed |
-| `404` | GitHub user not found, or an unknown `/api/` path |
-| `405` | Only `GET` is accepted |
-| `429` | Too many requests. The `Retry-After` header says how many seconds to wait |
-| `500` | Something unexpected went wrong. The response never contains details |
-| `502` | GitHub returned an error or was unreachable |
-
-Responses on Vercel are cached at the edge for 30 seconds, and a stale copy can be served for up to 120 more seconds while it refreshes. `/api/` is closed to search engines.
-
-### `GET /api/health`
-
-Returns a simple health response:
-
-```json
-{"ok":true}
-```
-
-## 🔍 How it works
-
-1. The browser accepts a username, `@username`, or GitHub profile URL.
-2. The frontend requests `/api/badges?user=<username>&api=skip`. The server reads the public GitHub profile page to identify achievements and profile highlights, plus the contribution graph, and does not use GitHub's API.
-3. At the same time, the visitor's own browser asks GitHub's API for the profile, the repositories (one request per 100) and two pull-request counts. A small account costs 4 requests and a 1,100-repository account about 15, out of the visitor's 60 per hour. The profile and repositories are kept for an hour, while the two pull-request counts are asked again on every refresh, about every 30 seconds. GitHub rate limits its search requests separately from the 60 per hour.
-4. If GitHub says the visitor's limit is reached, the frontend asks the server for the full lookup instead, up to 5 times per hour per browser. After that it shows a countdown and loads the missing numbers when it ends.
-5. The frontend compares available counts with the thresholds in `web/badges.json`.
-6. The dashboard displays estimated progress alongside the achievement status GitHub actually shows.
-
-Achievement artwork is loaded from GitHub's asset CDN, so an internet connection is required.
-
-## 🏆 Achievement coverage and limitations
-
-- Progress can only be calculated for achievements with a usable public count.
-- **Pair Extraordinaire** and **Quickdraw** cannot be reliably counted from public data; they are displayed when GitHub awards them.
-- **Galaxy Brain**, **Public Sponsor**, and other achievements without a public count do not receive a numeric progress estimate.
-- A profile with hidden achievements may appear to have none.
-- Public profile data does not include activity from private repositories.
-- Every page of an account's owned repositories is read (up to 2,000 repositories), so star totals, languages and top repositories are exact. If GitHub rate limits part of the read, or the account is larger than that, the star total is shown with a plus sign as a lower bound. A large account costs one GitHub request per 100 repositories, and the result is cached for an hour.
-- If GitHub fails for longer than a minute, the last good result can be shown for up to six hours; after that the request returns an error instead of old data.
-- GitHub may take time to update an achievement after its requirements have been met.
-- Progress indicators are estimates, not a guarantee that GitHub will award a badge.
-- When the visitor's browser reads GitHub's API, the dates on pull-request events are left out, because they need an extra request that only the server makes.
-- The count of 5 free server lookups is kept in the browser, so it can be reset by the visitor. It only affects how quickly the server's shared GitHub limit is used.
-- GitHub can change its page structure, API behavior, or rate limits. Such changes may affect data retrieval.
-- Retired achievements are identified in the catalogue. Achievements not included in `web/badges.json` are not displayed.
-
-## 📁 Project structure
-
-```text
-badge-path/
-├── api/
-│   ├── badges.js                                         # Vercel serverless badge lookup endpoint
-│   └── health.js                                         # Vercel health endpoint
-├── server/
-│   ├── server.js                                         # Local HTTP API server
-│   ├── .env.example                                      # Optional local configuration example
-│   ├── src/
-│   │   ├── cache.js                                      # In-memory response cache
-│   │   └── github.js                                     # GitHub data retrieval, parsing and rate limit handling
-│   └── test/                                             # API and utility tests (github, server, fixes)
-├── web/                                                  # The published site: only files a visitor's browser needs
-│   ├── index.html                                        # Frontend page
-│   ├── app.js                                            # Search, rendering, and progress logic
-│   ├── style.css                                         # Interface styling
-│   ├── config.js                                         # Frontend runtime configuration
-│   ├── badges.json                                       # Achievement catalogue and tier thresholds
-│   ├── favicon.ico, apple-touch-icon.png                 # Fallback and home-screen icons, kept at the site root
-│   ├── images/                                           # Logos, tab icons, app icons and the social preview
-│   ├── robots.txt, sitemap.xml, site.webmanifest         # Crawler rules, sitemap and web app manifest
-│   ├── llms.txt, humans.txt                              # Plain-text notes for AI tools and for people
-│   └── .well-known/security.txt                          # How to report a security problem
-├── .github/                                              # CI workflow, issue and pull request templates
-├── .gitattributes                                        # Keeps line endings consistent (LF)
-├── .gitignore                                            # Files Git should not track
-├── .vercelignore                                         # Repo-only files kept out of the deployment
-├── web-server.js                                         # Local static web server for the web folder
-├── run-all.js                                            # Starts the local API and web servers
-├── start.bat                                             # Windows launcher
-├── Makefile                                              # Shortcuts for the npm scripts: make start, test, web, api
-├── package.json                                          # Scripts, Node version and project details
-├── vercel.json                                           # Vercel deployment configuration and security headers
-├── LICENSE.md, NOTICE.md                                 # MIT license and what it does not cover
-└── SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md      # Security policy, contribution guide, code of conduct
-```
-
-## 🧪 Tests
-
-Run the test suite from the project root:
+## Tests
 
 ```bash
 npm test
 ```
 
-`make test` runs the same command.
+`make test` runs the same command. The test script in `package.json` lists the three test files by name: `server/test/fixes.test.js`, `server/test/github.test.js` and `server/test/server.test.js`. When you add a test file, add it to that list. The suite has 22 tests and covers page parsing, streaks, caching, rate limit handling, request validation, CORS, and API responses. GitHub Actions runs it on Node 20 and 22 for every push to `main` and every pull request.
 
-`npm test` lists the test files one by one. Node's test runner only understands patterns like `server/test/*.test.js` from Node 21 onwards, so a pattern would fail on Node 20, and pointing `node --test` at the `server/` folder can hang on newer Node versions. When you add a test file, add it to the `test` script in `package.json`. The same tests run on every push in GitHub Actions on Node 20 and 22.
+## API
 
-The tests cover GitHub page parsing, contribution streak calculations, caching, GitHub rate limit handling, request validation, CORS behavior, and API responses.
+### `GET /api/badges`
 
-## 🔒 Privacy and security
+Query parameters:
 
-Full details and the reasons behind each choice are in [SECURITY.md](SECURITY.md). To report a problem privately, use the private vulnerability reporting link named there.
+- `user` (required): a GitHub username, 1 to 39 characters, letters, digits and single hyphens.
+- `api=skip` (optional): skip the GitHub API calls. The response then has `"apiSkipped": true`, and the profile, repository and pull-request count fields are empty or null so the browser can fill them in. Any other value is rejected with `400`.
 
-- No GitHub login is requested, and there are no cookies or analytics. Your browser saves your light or dark theme choice, and, for one hour, a short list of the usernames you looked up through the server (used only to count your 5 free server lookups).
-- The application looks up public GitHub information only.
-- The profile photo and badge pictures load directly from GitHub's image servers, so GitHub can see your IP address for those images. Your browser also asks GitHub's API directly for the profile, repository and pull-request counts, so GitHub sees your IP address and the username you looked up for those requests too. `Referrer-Policy: no-referrer` keeps the Badgepath page address out of them. The badges, contributions and streak are read by Badgepath's server from public GitHub pages.
-- The hosting provider (Vercel) keeps normal request logs, which include the username in the address.
-- The local API binds to `127.0.0.1`.
-- The local API validates usernames, and checks browser origins.
-- The local web server serves an explicit allowlist of frontend files.
-- Both the local web server and Vercel send a Content-Security-Policy, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`. Vercel also sends `Strict-Transport-Security`.
-- Requests to GitHub time out after 10 seconds. When GitHub says it is rate limiting, Badgepath stops calling that part of GitHub until the time GitHub gives, and shows saved results meanwhile. The page first reads GitHub's API from the visitor's own browser (60 requests an hour each). When that limit is reached it uses the server for up to 5 lookups per hour, then shows a countdown. The page shows a notice with a countdown, greys out the parts it could not load, and loads them again when the countdown reaches zero.
-- Any optional GitHub token belongs in server-side environment variables only, and is never written to logs.
-- Errors log only their message, and visitors only ever see short generic error text.
+Any other query parameter is rejected with `400`.
 
-## 📄 License and contributing
+```text
+/api/badges?user=octocat
+```
 
-The code is released under the [MIT License](LICENSE.md). [NOTICE.md](NOTICE.md) explains what the license does not cover (the Badgepath logo and GitHub's artwork). Small fixes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Successful responses are JSON with the username, `earned` (achievements, with `tier`, `tone`, `firstUnlocked` and `events` where available), `highlights`, `profile`, `stats`, `languages`, `topRepos`, and `notice` (set when part of the lookup failed or was rate limited).
 
-## 🙌 Credits
+| Status | Meaning |
+|:---:|---|
+| `200` | Success |
+| `400` | Invalid username, or an unknown query parameter or `api` value |
+| `403` | Local API only: the browser origin is not in `ALLOWED_ORIGINS` |
+| `404` | GitHub user not found, or an unknown path on the local API |
+| `405` | Only `GET` is accepted |
+| `429` | GitHub is rate limiting. `Retry-After` gives the wait in seconds |
+| `500` | Unexpected error. The body is a generic message |
+| `502` | GitHub returned an error or could not be reached |
+| `504` | GitHub did not answer within 10 seconds |
 
-Created by **Rayner Dcunha**.
+Successful responses on Vercel are cached at the edge for 30 seconds, and a stale copy can be served for up to 120 more seconds while it refreshes. Errors are not cached.
 
-Badgepath is an independent project and is **not affiliated with, endorsed by, or sponsored by GitHub**. GitHub and GitHub achievement names and artwork are the property of their respective owners.
+### `GET /api/health`
+
+Returns `{"ok":true}`.
+
+## Project layout
+
+```text
+badge-path/
+├── api/
+│   ├── badges.js          Vercel serverless function for /api/badges (same lookup as the local server)
+│   └── health.js          Vercel health endpoint
+├── server/
+│   ├── server.js          Local API server (Node http, no dependencies)
+│   ├── .env.example       Optional local settings
+│   ├── src/
+│   │   ├── github.js      Reads GitHub pages and API, parses results, handles rate limits
+│   │   └── cache.js       In-memory cache with in-flight sharing and stale fallback
+│   └── test/              Node test runner files
+├── web/                   Static site (the only folder deployed)
+│   ├── index.html, app.js, style.css, config.js
+│   ├── badges.json        Achievement catalogue and tier thresholds
+│   └── images/, favicon and icon files, robots.txt, sitemap.xml, llms.txt, humans.txt, .well-known/security.txt
+├── web-server.js          Local static server for web/ (port 5173)
+├── run-all.js             Starts the API and the web server together
+├── start.bat              Windows launcher
+├── Makefile               Shortcuts for the npm scripts
+├── package.json           Scripts, Node version, dependencies
+├── vercel.json            Deployment output, function settings, security headers and rewrites
+└── LICENSE.md, NOTICE.md, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md
+```
+
+## Deploy to Vercel
+
+1. Import the repository into Vercel.
+2. Keep the default settings. `vercel.json` publishes `web/` and runs `api/badges.js` with `server/src/` included.
+3. Optionally add `GITHUB_TOKEN` as a Vercel environment variable, server side only.
+
+The page and the API share one address, so no CORS setting is needed there.
+
+## Limits
+
+- Progress is an estimate. GitHub may take time to update an award after its conditions are met, and a badge is not guaranteed to be awarded.
+- GitHub's pages, API and rate limits can change, and that can affect results.
+- Private repository activity is not included.
+- Hidden achievements do not appear, so a profile may look like it has none.
+- Pull-request event dates are added only on the server path, because they need an extra API call.
+
+## Privacy and security
+
+See [SECURITY.md](SECURITY.md) for the full policy. The app uses no cookies and no analytics. The browser stores the theme choice and the server fallback username list described above. Badge images and the profile photo load from GitHub's image hosts. Vercel keeps normal request logs, which include the username in the address.
+
+## License
+
+MIT. See [LICENSE.md](LICENSE.md). The name and logo are covered separately in [NOTICE.md](NOTICE.md).
