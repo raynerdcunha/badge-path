@@ -34,13 +34,14 @@ function limitError(seconds) {
 }
 
 // Every outbound request gets a deadline so one stuck GitHub call cannot hang all callers sharing it.
-async function gfetch(url, opts) {
+async function gfetch(url, opts = {}) {
+  const { timeoutMs = 10000, ...init } = opts;
   const key = limitKey(url);
   const until = blocked.get(key) || 0;
   if (Date.now() < until) throw limitError(Math.ceil((until - Date.now()) / 1000));
   let r;
   try {
-    r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(10000) }, opts));
+    r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(timeoutMs) }, init));
   } catch (e) {
     if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new HttpError(504, 'GitHub took too long to answer. Try again.');
     throw e;
@@ -191,14 +192,31 @@ function apiHeaders() {
   return h;
 }
 
-async function getJson(url) {
-  const r = await gfetch(url, { headers: apiHeaders() });
-  if (!r.ok) throw new Error('GitHub API ' + r.status);
-  return r.json();
+function upstreamError(r, notFound) {
+  if (r.status === 404) return new HttpError(404, notFound);
+  if (r.status === 403) return new HttpError(403, 'GitHub refused the request. Try again later.');
+  return new HttpError(502, 'GitHub returned ' + r.status + '.');
 }
 
-const countSearch = (q) =>
-  getJson('https://api.github.com/search/issues?per_page=1&q=' + q).then((j) => j.total_count);
+function badData() {
+  return new HttpError(502, 'GitHub sent a response this app cannot read.');
+}
+
+async function getJson(url, { notFound = 'Not found on GitHub.', timeoutMs } = {}) {
+  const r = await gfetch(url, { headers: apiHeaders(), timeoutMs });
+  if (!r.ok) throw upstreamError(r, notFound);
+  try {
+    return await r.json();
+  } catch (e) {
+    throw badData();
+  }
+}
+
+const countSearch = (q, opts) =>
+  getJson('https://api.github.com/search/issues?per_page=1&q=' + q, opts).then((j) => {
+    if (!j || typeof j.total_count !== 'number') throw badData();
+    return j.total_count;
+  });
 
 const cache = new Cache();
 const TTL = { page: 5e3, contributions: 15e3, light: 60e3, repos: 36e5, search: 300e3, detail: 864e5, pr: 2592e6 };
@@ -207,9 +225,9 @@ async function fetchContributions(user) {
   const r = await gfetch(`https://github.com/users/${user}/contributions`, {
     headers: { 'User-Agent': UA, Accept: 'text/html' },
   });
-  if (!r.ok) throw new Error('contributions ' + r.status);
+  if (!r.ok) throw upstreamError(r, 'User not found.');
   const parsed = parseContributions(await r.text());
-  if (!parsed) throw new Error('contributions: unknown page shape');
+  if (!parsed) throw new HttpError(502, 'GitHub sent a page this app does not understand.');
   return parsed;
 }
 
@@ -217,11 +235,12 @@ const REPO_PAGES = 20;
 
 async function fetchRepos(user, profileKey) {
   const url = (n) => `https://api.github.com/users/${user}/repos?per_page=100&type=owner&page=${n}`;
-  const first = await getJson(url(1));
+  const page = (j) => (Array.isArray(j) ? j : Promise.reject(badData()));
+  const first = await getJson(url(1)).then(page);
   if (first.length < 100) return { items: first, partial: false };
   let count = 0;
   try {
-    const p = await cache.get(profileKey, TTL.light, () => getJson(`https://api.github.com/users/${user}`));
+    const p = await cache.get(profileKey, TTL.light, () => getJson(`https://api.github.com/users/${user}`, { notFound: 'User not found.' }));
     count = p.public_repos || 0;
   } catch (e) {
     count = 0;
@@ -230,7 +249,7 @@ async function fetchRepos(user, profileKey) {
   const pages = Math.min(needed, REPO_PAGES);
   let partial = count === 0 || needed > REPO_PAGES;
   let items = first;
-  const rest = await Promise.allSettled(Array.from({ length: pages - 1 }, (_, i) => getJson(url(i + 2))));
+  const rest = await Promise.allSettled(Array.from({ length: pages - 1 }, (_, i) => getJson(url(i + 2)).then(page)));
   for (const r of rest) {
     if (r.status === 'fulfilled') items = items.concat(r.value);
     else partial = true;
@@ -242,7 +261,7 @@ async function gather(user, skipApi) {
   const key = (k) => k + ':' + user.toLowerCase();
   const viaApi = (k, ttl, fn) => (skipApi ? Promise.resolve(null) : cache.get(key(k), ttl, fn));
   const [profile, repos, merged, yolo, contrib] = await Promise.allSettled([
-    viaApi('profile', TTL.light, () => getJson(`https://api.github.com/users/${user}`)),
+    viaApi('profile', TTL.light, () => getJson(`https://api.github.com/users/${user}`, { notFound: 'User not found.' })),
     viaApi('repos', TTL.repos, () => fetchRepos(user, key('profile'))),
     viaApi('merged', TTL.search, () => countSearch(`author:${user}+type:pr+is:merged`)),
     viaApi('yolo', TTL.search, () => countSearch(`author:${user}+type:pr+is:merged+review:none`)),
@@ -320,7 +339,7 @@ async function fetchProfilePage(user) {
     throw new HttpError(502, 'Could not reach GitHub.');
   }
   if (page.status === 404) throw new HttpError(404, 'User not found.');
-  if (!page.ok) throw new HttpError(502, 'GitHub returned ' + page.status + '.');
+  if (!page.ok) throw upstreamError(page, 'User not found.');
   const html = await page.text();
   return { earned: parseAchievements(html), highlights: parseHighlights(html) };
 }
@@ -329,7 +348,7 @@ async function fetchAchievementDetail(user, slug) {
   const r = await gfetch(`https://github.com/users/${user}/achievements/${slug}/detail`, {
     headers: { 'User-Agent': UA, Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
   });
-  if (!r.ok) throw new Error('detail ' + r.status);
+  if (!r.ok) throw upstreamError(r, 'Achievement not found.');
   return parseAchievementDetail(await r.text());
 }
 
@@ -361,4 +380,4 @@ async function lookup(user, opts = {}) {
   return Object.assign({ user, earned, highlights: page.highlights }, data);
 }
 
-module.exports = { HttpError, resetLimits, parseAchievements, parseAchievementDetail, parseHighlights, parseContributions, streaks, lookup, gather };
+module.exports = { HttpError, resetLimits, parseAchievements, parseAchievementDetail, parseHighlights, parseContributions, streaks, lookup, gather, getJson, fetchContributions };

@@ -77,9 +77,9 @@ test('unknown query parameters are rejected, and an unknown path is a JSON 404',
 function mockGithub(handler) {
   const real = global.fetch;
   const calls = [];
-  global.fetch = async (url) => {
+  global.fetch = async (url, opts) => {
     calls.push(String(url));
-    return handler(String(url));
+    return handler(String(url), opts);
   };
   return { calls, restore: () => { global.fetch = real; } };
 }
@@ -201,4 +201,71 @@ test('api=skip makes no calls to the GitHub API', async () => {
   } finally {
     m.restore();
   }
+});
+
+test('getJson maps a missing user to 404 and a refused request to 403', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('{}', { status: 404 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/nobody', { notFound: 'User not found.' }), (e) => e.status === 404 && e.message === 'User not found.');
+  } finally {
+    m.restore();
+  }
+  const n = mockGithub(() => new Response('{}', { status: 403 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 403 && /refused/.test(e.message));
+  } finally {
+    n.restore();
+  }
+});
+
+test('getJson maps other upstream failures and unreadable bodies to 502', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('oops', { status: 500 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 502 && e.message === 'GitHub returned 500.');
+  } finally {
+    m.restore();
+  }
+  const n = mockGithub(() => new Response('<html>not json</html>', { status: 200 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 502 && /cannot read/.test(e.message));
+  } finally {
+    n.restore();
+    gh.resetLimits();
+  }
+});
+
+test('getJson passes a rate limit through as 429 with the wait time', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('', { status: 429, headers: { 'retry-after': '45' } }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/limited'), (e) => e.status === 429 && e.retryAfter === 45);
+  } finally {
+    m.restore();
+    gh.resetLimits();
+  }
+});
+
+test('fetchContributions maps unknown users, failures, limits and unknown pages to HTTP errors', async () => {
+  const gh = require('../src/github');
+  const cases = [
+    [() => new Response('', { status: 404 }), (e) => e.status === 404 && e.message === 'User not found.'],
+    [() => new Response('', { status: 500 }), (e) => e.status === 502 && e.message === 'GitHub returned 500.'],
+    [() => new Response('<html>sign in</html>', { status: 200 }), (e) => e.status === 502 && /does not understand/.test(e.message)],
+    [() => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 90) } }), (e) => e.status === 429 && e.retryAfter >= 80],
+  ];
+  for (const [i, [handler, check]] of cases.entries()) {
+    gh.resetLimits();
+    const m = mockGithub(handler);
+    try {
+      await assert.rejects(() => gh.fetchContributions('contribs' + i), check);
+    } finally {
+      m.restore();
+    }
+  }
+  gh.resetLimits();
 });
