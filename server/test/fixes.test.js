@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Cache } = require('../src/cache');
-const { parseAchievements, parseAchievementDetail } = require('../src/github');
+const { parseAchievements, parseAchievementDetail, parseHighlights } = require('../src/github');
 
 test('failed keys are forgotten after the failure window', async () => {
   let t = 0;
@@ -23,6 +23,11 @@ test('event links with dot segments are dropped', () => {
   const html = '> History <div><a href="/../../x/pull/1">t</a> · <span>did it</span>';
   const { events } = parseAchievementDetail(html);
   assert.ok(events.every((e) => e.url === null));
+});
+
+test('highlight text has its HTML entities decoded once', () => {
+  const html = '<h2>Highlights</h2><ul><li><svg></svg> Developer &amp; Member &#39;x&#39; &quot;q&quot; &amp;lt;</li></ul>';
+  assert.deepStrictEqual(parseHighlights(html), ['Developer & Member \'x\' "q" &lt;']);
 });
 
 test('stale data is not served after the maximum stale age', async () => {
@@ -72,9 +77,9 @@ test('unknown query parameters are rejected, and an unknown path is a JSON 404',
 function mockGithub(handler) {
   const real = global.fetch;
   const calls = [];
-  global.fetch = async (url) => {
+  global.fetch = async (url, opts) => {
     calls.push(String(url));
-    return handler(String(url));
+    return handler(String(url), opts);
   };
   return { calls, restore: () => { global.fetch = real; } };
 }
@@ -170,6 +175,20 @@ test('when GitHub rate limits the profile page, the error carries how long to wa
   }
 });
 
+test('rate limit messages use singular units for one minute or one second', async () => {
+  const gh = require('../src/github');
+  for (const [retry, text] of [['1', 'Try again in 1 second.'], ['60', 'Try again in 1 minute.'], ['121', 'Try again in 3 minutes.']]) {
+    gh.resetLimits();
+    const m = mockGithub(() => new Response('', { status: 429, headers: { 'retry-after': retry } }));
+    try {
+      await assert.rejects(() => gh.lookup('ee' + retry), (e) => e.status === 429 && e.message.endsWith(text));
+    } finally {
+      m.restore();
+      gh.resetLimits();
+    }
+  }
+});
+
 test('api=skip makes no calls to the GitHub API', async () => {
   const gh = require('../src/github');
   gh.resetLimits();
@@ -181,5 +200,124 @@ test('api=skip makes no calls to the GitHub API', async () => {
     assert.strictEqual(r.apiSkipped, true);
   } finally {
     m.restore();
+  }
+});
+
+test('getJson maps a missing user to 404 and a refused request to 403', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('{}', { status: 404 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/nobody', { notFound: 'User not found.' }), (e) => e.status === 404 && e.message === 'User not found.');
+  } finally {
+    m.restore();
+  }
+  const n = mockGithub(() => new Response('{}', { status: 403 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 403 && /refused/.test(e.message));
+  } finally {
+    n.restore();
+  }
+});
+
+test('getJson maps other upstream failures and unreadable bodies to 502', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('oops', { status: 500 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 502 && e.message === 'GitHub returned 500.');
+  } finally {
+    m.restore();
+  }
+  const n = mockGithub(() => new Response('<html>not json</html>', { status: 200 }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/x'), (e) => e.status === 502 && /cannot read/.test(e.message));
+  } finally {
+    n.restore();
+    gh.resetLimits();
+  }
+});
+
+test('getJson passes a rate limit through as 429 with the wait time', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = mockGithub(() => new Response('', { status: 429, headers: { 'retry-after': '45' } }));
+  try {
+    await assert.rejects(() => gh.getJson('https://api.github.com/users/limited'), (e) => e.status === 429 && e.retryAfter === 45);
+  } finally {
+    m.restore();
+    gh.resetLimits();
+  }
+});
+
+test('fetchContributions maps unknown users, failures, limits and unknown pages to HTTP errors', async () => {
+  const gh = require('../src/github');
+  const cases = [
+    [() => new Response('', { status: 404 }), (e) => e.status === 404 && e.message === 'User not found.'],
+    [() => new Response('', { status: 500 }), (e) => e.status === 502 && e.message === 'GitHub returned 500.'],
+    [() => new Response('<html>sign in</html>', { status: 200 }), (e) => e.status === 502 && /does not understand/.test(e.message)],
+    [() => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 90) } }), (e) => e.status === 429 && e.retryAfter >= 80],
+  ];
+  for (const [i, [handler, check]] of cases.entries()) {
+    gh.resetLimits();
+    const m = mockGithub(handler);
+    try {
+      await assert.rejects(() => gh.fetchContributions('contribs' + i), check);
+    } finally {
+      m.restore();
+    }
+  }
+  gh.resetLimits();
+});
+
+function prEvents(owner, n) {
+  return Array.from({ length: n }, (_, i) =>
+    `<div><div><svg/></div><div><a href="/${owner}/repo/pull/${i + 1}">${owner}/repo#${i + 1}</a> · <span>${i + 1}th pull request merged</span></div></div>`).join('');
+}
+
+function prMock(user, owner, n, prHandler) {
+  return mockGithub((url, opts) => {
+    if (url === 'https://github.com/' + user) return new Response('<img alt="Achievement: Pull Shark" src="https://github.githubassets.com/assets/pull-shark-silver-0643f87ac9fd.png">', { status: 200 });
+    if (url.includes('/achievements/pull-shark/detail')) return new Response('<h4>History</h4>' + prEvents(owner, n), { status: 200 });
+    if (url.startsWith('https://api.github.com/repos/')) return prHandler(url, opts);
+    return new Response('', { status: 404 });
+  });
+}
+
+test('merged-PR dates are looked up for at most eight pull requests', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const m = prMock('pralpha', 'alpha', 10, () => Response.json({ merged_at: '2024-03-01T12:00:00Z' }));
+  try {
+    const r = await gh.lookup('pralpha');
+    const pulls = m.calls.filter((u) => u.includes('/pulls/'));
+    assert.strictEqual(pulls.length, 8);
+    assert.strictEqual(r.earned[0].events.filter((e) => e.date).length, 8);
+  } finally {
+    m.restore();
+    gh.resetLimits();
+  }
+});
+
+test('merged-PR lookups share one time budget and skip the rest when it runs out', async () => {
+  const gh = require('../src/github');
+  gh.resetLimits();
+  const hang = (url, opts) => new Promise((resolve, reject) => {
+    const fail = () => reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    opts.signal.addEventListener('abort', fail);
+    setTimeout(fail, 2000);
+  });
+  const m = prMock('prbeta', 'beta', 10, hang);
+  try {
+    const started = Date.now();
+    const r = await gh.lookup('prbeta', { prBudgetMs: 300 });
+    const took = Date.now() - started;
+    assert.ok(took >= 250 && took < 1500, 'took ' + took + ' ms');
+    assert.ok(m.calls.filter((u) => u.includes('/pulls/')).length <= 8);
+    assert.ok(r.earned[0].events.every((e) => !e.date));
+    assert.strictEqual(r.earned[0].events.length, 10);
+  } finally {
+    m.restore();
+    gh.resetLimits();
   }
 });

@@ -47,6 +47,11 @@ class Cache {
     return this.items.has(key);
   }
 
+  isFresh(key, ttlMs) {
+    const hit = this.items.get(key);
+    return !!hit && this.now() - hit.at < ttlMs;
+  }
+
   trim() {
     const t = this.now();
     for (const [k, f] of this.fails) if (t - f.at >= this.failMs) this.fails.delete(k);

@@ -1,8 +1,3 @@
-import { inject } from '@vercel/analytics';
-
-// Initialize Vercel Analytics
-inject();
-
 const TIER_LABEL = { default: 'Default', bronze: 'Bronze', silver: 'Silver', gold: 'Gold' };
 const TIER_COLOR = { default: '#a99aff', bronze: '#c88b65', silver: '#c5d0df', gold: '#e8c16f' };
 const LANG_COLORS = ['#7cc4ff', '#3ddc84', '#ffcf3f', '#ff8a65', '#c792ea', '#4dd0e1', '#f48fb1', '#8fa1b8'];
