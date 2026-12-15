@@ -918,11 +918,20 @@ function mergeApi(data, api) {
   });
 }
 
+// A failed connection (server down, offline) is reported as one clear message.
+async function fetchApi(user, skip) {
+  try {
+    return await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user) + skip);
+  } catch (e) {
+    throw new Error('Cannot reach the API server.');
+  }
+}
+
 async function fetchData(user) {
   await loadCatalog();
   const skip = serverMode ? '' : '&api=skip';
-  const r = await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user) + skip);
-  const data = await r.json();
+  const r = await fetchApi(user, skip);
+  const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const err = new Error(data.error || 'Request failed (' + r.status + ')');
     err.status = r.status;
@@ -933,8 +942,8 @@ async function fetchData(user) {
   const limited = merged.notice && merged.notice.kind === 'rate_limit' && merged.notice.source === 'browser';
   if (!limited || serverLeft() === 0) return merged;
   useServerFor(user);
-  const r2 = await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user));
-  const full = await r2.json();
+  const r2 = await fetchApi(user, '');
+  const full = await r2.json().catch(() => ({}));
   if (!r2.ok) return merged;
   return full;
 }
