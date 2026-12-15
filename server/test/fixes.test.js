@@ -175,6 +175,20 @@ test('when GitHub rate limits the profile page, the error carries how long to wa
   }
 });
 
+test('rate limit messages use singular units for one minute or one second', async () => {
+  const gh = require('../src/github');
+  for (const [retry, text] of [['1', 'Try again in 1 second.'], ['60', 'Try again in 1 minute.'], ['121', 'Try again in 3 minutes.']]) {
+    gh.resetLimits();
+    const m = mockGithub(() => new Response('', { status: 429, headers: { 'retry-after': retry } }));
+    try {
+      await assert.rejects(() => gh.lookup('ee' + retry), (e) => e.status === 429 && e.message.endsWith(text));
+    } finally {
+      m.restore();
+      gh.resetLimits();
+    }
+  }
+});
+
 test('api=skip makes no calls to the GitHub API', async () => {
   const gh = require('../src/github');
   gh.resetLimits();

@@ -26,7 +26,8 @@ function isLimited(r) {
 }
 
 function limitError(seconds) {
-  const wait = seconds < 60 ? seconds + ' seconds' : Math.ceil(seconds / 60) + ' minutes';
+  const unit = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const wait = seconds < 60 ? unit(seconds, 'second') : unit(Math.ceil(seconds / 60), 'minute');
   const err = new HttpError(429, 'GitHub is rate limiting. Try again in ' + wait + '.', seconds);
   err.until = Date.now() + seconds * 1000;
   return err;
