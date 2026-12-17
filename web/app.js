@@ -7,7 +7,7 @@ const USER_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
   const f = document.getElementById('favicon');
-  if (f) f.href = t === 'light' ? 'favicon-64-light.png' : 'favicon-64.png';
+  if (f) f.href = t === 'light' ? 'images/favicon-64-light.png' : 'images/favicon-64-dark.png';
 }
 (function initTheme() {
   let t = null;
@@ -26,6 +26,8 @@ const homeForm = $('homeForm'), homeUser = $('homeUser'), homeGo = $('homeGo'), 
 const topForm = $('topForm'), topUser = $('topUser'), topGo = $('topGo'), topStatus = $('topStatus');
 const homeEl = $('home'), resultsEl = $('results');
 const moreWrap = $('moreWrap');
+const noticeEl = $('notice');
+let noticeUntil = 0;
 const profileEl = $('profile'), statsEl = $('stats'), grid = $('grid'), extrasEl = $('extras'), copyWrap = $('copyWrap');
 const hlWrap = $('hlWrap'), hlEl = $('highlights');
 
@@ -413,14 +415,80 @@ function buildRow(badge, entry, stats) {
   return card;
 }
 
+function waitText(secs) {
+  return Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+}
+
+function missingParts(data) {
+  const s = data.stats || {};
+  const n = data.notice;
+  const gone = [];
+  if (!data.profile) gone.push('profile');
+  if (n && n.missing.includes('repos') && !(data.languages || []).length && !(data.topRepos || []).length) gone.push('repos');
+  ['mergedPRs', 'publicRepos', 'totalStars', 'yearContributions', 'currentStreak'].forEach((k) => {
+    if (s[k] === null || s[k] === undefined) gone.push(k);
+  });
+  return gone;
+}
+
+function drawNotice() {
+  const t = document.getElementById('noticeTimer');
+  if (!t || !noticeUntil) return;
+  const left = Math.max(0, Math.ceil((noticeUntil - Date.now()) / 1000));
+  if (left > 0) {
+    t.textContent = ' Loads again in ' + waitText(left) + '.';
+    return;
+  }
+  t.textContent = ' Loading now...';
+  noticeUntil = 0;
+  lastFetchAt = Date.now() - POLL_MS;
+}
+
+function renderNotice(data) {
+  noticeEl.textContent = '';
+  const n = data.notice;
+  if (!n || !missingParts(data).length) {
+    noticeUntil = 0;
+    noticeEl.hidden = true;
+    return;
+  }
+  noticeEl.hidden = false;
+  const body = el('div', 'nbody');
+  body.appendChild(el('b', null, n.kind === 'rate_limit'
+    ? (n.source === 'browser' ? 'GitHub request limit reached for your connection.' : 'GitHub request limit reached.')
+    : 'GitHub did not answer for some details.'));
+  const timer = el('span', 'ntimer');
+  timer.id = 'noticeTimer';
+  body.appendChild(timer);
+  noticeEl.appendChild(el('span', 'nicon', '!'));
+  noticeEl.appendChild(body);
+  noticeUntil = Date.now() + (n.retryAfter ? Math.max(10, n.retryAfter) * 1000 : 30000);
+  drawNotice();
+}
+
+function missingPanel(title, notice) {
+  const panel = el('div', 'panel miss');
+  panel.appendChild(el('h3', null, title));
+  [80, 55].forEach((w) => {
+    const line = el('div', 'skline');
+    line.style.width = w + '%';
+    panel.appendChild(line);
+  });
+  panel.appendChild(el('p', 'miss-note', notice.kind === 'rate_limit'
+    ? 'Could not load repositories because GitHub is rate limiting.'
+    : 'Could not load repositories right now.'));
+  return panel;
+}
+
 function renderProfile(data, earnedCount, total, tiersGot, tiersAll) {
   profileEl.textContent = '';
   const p = data.profile;
-  if (!p) return;
-  const box = el('div', 'profile');
+  const login = p ? p.login : data.user;
+  if (!login) return;
+  const box = el('div', p ? 'profile' : 'profile unknown');
 
-  const av = el('div', 'avatar', (p.name || p.login || '?')[0].toUpperCase());
-  if (safeAvatar(p.avatar)) {
+  const av = el('div', 'avatar', p ? (p.name || p.login || '?')[0].toUpperCase() : '');
+  if (p && safeAvatar(p.avatar)) {
     const im = document.createElement('img');
     im.src = p.avatar; im.alt = '';
     im.onerror = () => im.remove();
@@ -429,19 +497,24 @@ function renderProfile(data, earnedCount, total, tiersGot, tiersAll) {
   box.appendChild(av);
 
   const info = el('div', 'pinfo');
-  const nm = el('div', 'pname', p.name || p.login);
-  nm.appendChild(el('span', 'plogin', '@' + p.login));
+  const nm = el('div', 'pname', p ? (p.name || p.login) : '');
+  if (!p) nm.appendChild(el('span', 'skbar name'));
+  nm.appendChild(el('span', 'plogin', '@' + login));
   const gh = el('a', 'ghlink', 'View on GitHub \u2197');
-  gh.href = 'https://github.com/' + encodeURIComponent(p.login);
+  gh.href = 'https://github.com/' + encodeURIComponent(login);
   gh.target = '_blank'; gh.rel = 'noopener';
   nm.appendChild(gh);
   info.appendChild(nm);
-  if (p.bio) info.appendChild(el('div', 'pbio', p.bio));
   const meta = el('div', 'pmeta');
-  if (p.location) meta.appendChild(el('span', null, p.location));
-  if (p.createdAt) meta.appendChild(el('span', null, 'Joined ' + new Date(p.createdAt).getFullYear()));
-  meta.appendChild(el('span', null, num(p.followers) + (p.followers === 1 ? ' follower' : ' followers')));
-  meta.appendChild(el('span', null, num(p.following) + ' following'));
+  if (p) {
+    if (p.bio) info.appendChild(el('div', 'pbio', p.bio));
+    if (p.location) meta.appendChild(el('span', null, p.location));
+    if (p.createdAt) meta.appendChild(el('span', null, 'Joined ' + new Date(p.createdAt).getFullYear()));
+    meta.appendChild(el('span', null, num(p.followers) + (p.followers === 1 ? ' follower' : ' followers')));
+    meta.appendChild(el('span', null, num(p.following) + ' following'));
+  } else {
+    meta.appendChild(el('span', 'skbar bio'));
+  }
   info.appendChild(meta);
   box.appendChild(info);
 
@@ -467,11 +540,18 @@ function renderStats(data) {
   [
     [s.mergedPRs, 'Merged pull requests'],
     [s.publicRepos, 'Public repositories'],
-    [s.totalStars, 'Public stars received'],
+    [s.totalStarsPartial && typeof s.totalStars === 'number' ? s.totalStars.toLocaleString() + '+' : s.totalStars, 'Public stars received'],
     [s.yearContributions, 'Contributions, last year'],
     [streak, streakLabel],
   ].forEach(([v, label]) => {
-    if (v === undefined || v === null) return;
+    if (v === undefined || v === null) {
+      if (!data.notice) return;
+      const gap = el('div', 'stat miss');
+      gap.appendChild(el('b', null, '\u2013'));
+      gap.appendChild(el('span', null, label));
+      statsEl.appendChild(gap);
+      return;
+    }
     const box = el('div', 'stat');
     box.appendChild(el('b', null, typeof v === 'number' ? v.toLocaleString() : String(v)));
     box.appendChild(el('span', null, label));
@@ -481,6 +561,7 @@ function renderStats(data) {
 
 function renderExtras(data) {
   extrasEl.textContent = '';
+  const repoGone = !!(data.notice && data.notice.missing.includes('repos'));
   if (data.languages && data.languages.length) {
     const panel = el('div', 'panel');
     panel.appendChild(el('h3', null, 'Languages (by repo)'));
@@ -516,6 +597,8 @@ function renderExtras(data) {
     wrap.appendChild(legend);
     panel.appendChild(wrap);
     extrasEl.appendChild(panel);
+  } else if (repoGone) {
+    extrasEl.appendChild(missingPanel('Languages (by repo)', data.notice));
   }
   if (data.topRepos && data.topRepos.length) {
     const panel = el('div', 'panel');
@@ -532,6 +615,8 @@ function renderExtras(data) {
       panel.appendChild(row);
     });
     extrasEl.appendChild(panel);
+  } else if (repoGone) {
+    extrasEl.appendChild(missingPanel('Top repos', data.notice));
   }
 }
 
@@ -583,6 +668,7 @@ function render(data) {
     grid.appendChild(card);
   });
 
+  renderNotice(data);
   renderProfile(data, earnedCount, total, tiersGot, tiersAll);
   renderStats(data);
   renderExtras(data);
@@ -625,7 +711,9 @@ async function loadCatalog() {
 }
 
 function clearAll() {
-  [profileEl, statsEl, grid, extrasEl, hlEl, copyWrap].forEach((n) => { n.textContent = ''; });
+  [profileEl, statsEl, grid, extrasEl, hlEl, copyWrap, noticeEl].forEach((n) => { n.textContent = ''; });
+  noticeEl.hidden = true;
+  noticeUntil = 0;
   moreWrap.hidden = true;
   hlWrap.hidden = true;
 }
@@ -633,19 +721,231 @@ function clearAll() {
 // ---- live refresh: ask the API again every POLL_MS and redraw only if something changed ----
 const POLL_MS = Number(window.POLL_MS) || 5000;
 const liveEl = $('live'), liveText = $('liveText'), liveBtn = $('liveBtn');
-let seq = 0, liveTimer = null, lastFetchAt = 0, lastJson = '', lastData = null;
+let seq = 0, liveTimer = null, lastFetchAt = 0, lastOkAt = 0, lastJson = '', lastData = null;
 let paused = false, failures = 0, refreshing = false;
+
+const SERVER_QUOTA = 5;
+const HOUR_MS = 36e5;
+const COUNTS_MS = 20e3;
+const apiCache = new Map();
+const countsCache = new Map();
+let serverMode = false;
+
+function serverList() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('bp-server') || '[]'); } catch (e) { list = []; }
+  const now = Date.now();
+  return Array.isArray(list) ? list.filter((x) => x && typeof x.u === 'string' && now - x.t < HOUR_MS) : [];
+}
+
+function serverUsed(user) {
+  return serverList().some((x) => x.u === user.toLowerCase());
+}
+
+function serverLeft() {
+  return Math.max(0, SERVER_QUOTA - serverList().length);
+}
+
+function useServerFor(user) {
+  const list = serverList();
+  if (!list.some((x) => x.u === user.toLowerCase())) list.push({ u: user.toLowerCase(), t: Date.now() });
+  try { localStorage.setItem('bp-server', JSON.stringify(list)); } catch (e) { /* storage unavailable */ }
+  serverMode = true;
+}
+
+async function ghJson(url) {
+  const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+  const out = r.headers.get('x-ratelimit-remaining') === '0';
+  if (r.status === 429 || (r.status === 403 && out)) {
+    const after = Number(r.headers.get('retry-after'));
+    const reset = Number(r.headers.get('x-ratelimit-reset'));
+    const secs = after > 0 ? after : reset > 0 ? Math.max(1, reset - Math.floor(Date.now() / 1000)) : 60;
+    const err = new Error('GitHub request limit reached');
+    err.limited = true;
+    err.retryAfter = Math.min(Math.ceil(secs), 3600);
+    throw err;
+  }
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  return r.json();
+}
+
+const settle = (p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
+
+async function loadApiParts(user) {
+  const base = 'https://api.github.com/';
+  const prof = await settle(ghJson(base + 'users/' + user));
+  const count = prof.ok ? prof.value.public_repos || 0 : 0;
+  const needed = Math.max(Math.ceil(count / 100), 1);
+  const pages = Math.min(needed, 20);
+  const calls = Array.from({ length: pages }, (_, i) =>
+    settle(ghJson(base + 'users/' + user + '/repos?per_page=100&type=owner&page=' + (i + 1))));
+  const rest = await Promise.all(calls);
+
+  const out = { profile: null, stats: {}, languages: [], topRepos: [], notice: null };
+  const failed = [];
+  const waits = [];
+  const note = (name, r) => {
+    if (r.ok) return;
+    if (name) failed.push(name);
+    if (r.error && r.error.limited) waits.push(r.error.retryAfter);
+  };
+  note('profile', prof);
+  note('repos', rest[0]);
+  rest.slice(1).forEach((r) => note(null, r));
+
+  if (prof.ok) {
+    const p = prof.value;
+    out.profile = {
+      login: p.login, name: p.name, bio: p.bio, location: p.location, avatar: p.avatar_url,
+      followers: p.followers, following: p.following, createdAt: p.created_at,
+    };
+    out.stats.publicRepos = p.public_repos;
+    out.stats.followers = p.followers;
+  }
+
+  if (rest[0].ok) {
+    const own = rest.filter((r) => r.ok).flatMap((r) => r.value).filter((r) => !r.fork);
+    const partial = rest.some((r) => !r.ok) || needed > pages || (!prof.ok && rest[0].value.length === 100);
+    out.stats.maxRepoStars = own.reduce((m, r) => Math.max(m, r.stargazers_count || 0), 0);
+    out.stats.totalStars = own.reduce((s, r) => s + (r.stargazers_count || 0), 0);
+    out.stats.totalStarsPartial = partial;
+    const langs = new Map();
+    own.forEach((r) => r.language && langs.set(r.language, (langs.get(r.language) || 0) + 1));
+    out.languages = [...langs].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count);
+    out.topRepos = own
+      .sort((a, b) =>
+        (b.stargazers_count - a.stargazers_count) ||
+        (!!b.description - !!a.description) ||
+        (new Date(b.pushed_at) - new Date(a.pushed_at)))
+      .slice(0, 3)
+      .map((r) => ({
+        name: r.name, stars: r.stargazers_count, language: r.language,
+        description: r.description, url: r.html_url,
+      }));
+  } else {
+    out.stats.maxRepoStars = null;
+    out.stats.totalStars = null;
+  }
+
+  if (failed.length) {
+    out.notice = {
+      kind: waits.length ? 'rate_limit' : 'unavailable',
+      retryAfter: waits.length ? Math.max(10, ...waits) : null,
+      missing: failed,
+      source: 'browser',
+    };
+  }
+  return out;
+}
+
+async function loadCounts(user) {
+  const url = 'https://api.github.com/search/issues?per_page=1&q=author:' + user + '+type:pr+is:merged';
+  const [merged, yolo] = await Promise.all([
+    settle(ghJson(url)),
+    settle(ghJson(url + '+review:none')),
+  ]);
+  const failed = [];
+  const waits = [];
+  [['merged', merged], ['yolo', yolo]].forEach(([name, r]) => {
+    if (r.ok) return;
+    failed.push(name);
+    if (r.error && r.error.limited) waits.push(r.error.retryAfter);
+  });
+  return {
+    stats: {
+      mergedPRs: merged.ok ? merged.value.total_count : null,
+      yoloPRs: yolo.ok ? yolo.value.total_count : null,
+    },
+    notice: failed.length ? {
+      kind: waits.length ? 'rate_limit' : 'unavailable',
+      retryAfter: waits.length ? Math.max(10, ...waits) : null,
+      missing: failed,
+      source: 'browser',
+    } : null,
+  };
+}
+
+function lifetime(notice, quietMs) {
+  if (!notice) return quietMs;
+  return notice.retryAfter ? notice.retryAfter * 1000 : 60e3;
+}
+
+function fromCache(map, key, now) {
+  const hit = map.get(key);
+  if (!hit || now >= hit.until) return null;
+  const n = hit.value.notice;
+  if (!n || !n.retryAfter) return hit.value;
+  const left = Math.max(1, Math.ceil((hit.until - now) / 1000));
+  return Object.assign({}, hit.value, { notice: Object.assign({}, n, { retryAfter: left }) });
+}
+
+async function cachedLoad(map, key, quietMs, load) {
+  const now = Date.now();
+  const hit = fromCache(map, key, now);
+  if (hit) return hit;
+  const value = await load();
+  map.set(key, { value, until: now + lifetime(value.notice, quietMs) });
+  return value;
+}
+
+function joinParts(parts, counts) {
+  const notices = [parts.notice, counts.notice].filter(Boolean);
+  const notice = notices.length ? {
+    kind: notices.some((n) => n.kind === 'rate_limit') ? 'rate_limit' : 'unavailable',
+    retryAfter: notices.some((n) => n.retryAfter) ? Math.max(...notices.map((n) => n.retryAfter || 0)) : null,
+    missing: [...new Set(notices.flatMap((n) => n.missing))],
+    source: 'browser',
+  } : null;
+  return Object.assign({}, parts, { stats: Object.assign({}, parts.stats, counts.stats), notice });
+}
+
+async function browserApi(user) {
+  const key = user.toLowerCase();
+  const [parts, counts] = await Promise.all([
+    cachedLoad(apiCache, key, HOUR_MS, () => loadApiParts(user)),
+    cachedLoad(countsCache, key, COUNTS_MS, () => loadCounts(user)),
+  ]);
+  return joinParts(parts, counts);
+}
+
+function mergeApi(data, api) {
+  return Object.assign({}, data, {
+    profile: api.profile,
+    stats: Object.assign({}, data.stats, api.stats),
+    languages: api.languages,
+    topRepos: api.topRepos,
+    notice: api.notice || data.notice || null,
+  });
+}
+
+// A failed connection (server down, offline) is reported as one clear message.
+async function fetchApi(user, skip) {
+  try {
+    return await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user) + skip);
+  } catch (e) {
+    throw new Error('Cannot reach the API server.');
+  }
+}
 
 async function fetchData(user) {
   await loadCatalog();
-  const r = await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user));
-  const data = await r.json();
+  const skip = serverMode ? '' : '&api=skip';
+  const r = await fetchApi(user, skip);
+  const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const err = new Error(data.error || 'Request failed (' + r.status + ')');
     err.status = r.status;
     throw err;
   }
-  return data;
+  if (serverMode) return data;
+  const merged = mergeApi(data, await browserApi(user));
+  const limited = merged.notice && merged.notice.kind === 'rate_limit' && merged.notice.source === 'browser';
+  if (!limited || serverLeft() === 0) return merged;
+  useServerFor(user);
+  const r2 = await fetchApi(user, '');
+  const full = await r2.json().catch(() => ({}));
+  if (!r2.ok) return merged;
+  return full;
 }
 
 // If GitHub's API hiccups, keep showing the last known numbers instead of blanking them.
@@ -665,7 +965,7 @@ function keepKnown(prev, next) {
 
 function drawLive() {
   if (!liveTimer) return;
-  const secs = Math.max(0, Math.round((Date.now() - lastFetchAt) / 1000));
+  const secs = Math.max(0, Math.round((Date.now() - lastOkAt) / 1000));
   liveEl.classList.toggle('off', paused || document.hidden);
   if (paused) liveText.textContent = 'Paused';
   else if (document.hidden) liveText.textContent = 'Paused while this tab is hidden';
@@ -674,6 +974,7 @@ function drawLive() {
 }
 
 function tickLive() {
+  drawNotice();
   const age = Date.now() - lastFetchAt;
   if (!paused && !document.hidden && !refreshing && age >= POLL_MS) refresh();
   drawLive();
@@ -682,6 +983,7 @@ function tickLive() {
 function startLive() {
   stopLive();
   lastFetchAt = Date.now();
+  lastOkAt = lastFetchAt;
   paused = false;
   failures = 0;
   liveEl.hidden = false;
@@ -710,7 +1012,9 @@ async function refresh() {
       lastData = data;
       render(data);
     }
+    renderNotice(data);
     lastFetchAt = Date.now();
+    if (!data.notice) lastOkAt = lastFetchAt;
   } catch (e) {
     if (mine !== seq) return;
     failures += 1;
@@ -730,7 +1034,7 @@ async function refresh() {
 
 liveBtn.addEventListener('click', () => {
   paused = !paused;
-  if (!paused) lastFetchAt = 0; // refresh right away on resume
+  if (!paused) lastFetchAt = Date.now() - POLL_MS;
   drawLive();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickLive(); else drawLive(); });
@@ -742,6 +1046,7 @@ async function run(user, push) {
   busy(true);
   setStatus('Checking ' + user + '...');
   stopLive();
+  serverMode = serverUsed(user);
   try {
     const data = await fetchData(user);
     if (mine !== seq) return;
@@ -797,7 +1102,7 @@ $('brand').addEventListener('click', (ev) => {
   route();
 });
 
-// The address is the source of truth. Accepts /<user>, /<user>/anything, /@user, /github.com/<user>
+// The address is the source of truth. Accepts /<user>, /@user, /github.com/<user>
 // and the older ?user=<user>. Returns { user } when valid, { bad } when something was typed but is not a username.
 function userFromAddress() {
   const params = new URLSearchParams(location.search);
@@ -814,6 +1119,7 @@ function userFromAddress() {
     segs = (rest.startsWith(BASE) ? rest.slice(BASE.length) : rest).split('/').filter(Boolean);
   } catch (e) { segs = []; }
   if (segs[0] && /^(www\.)?github\.com$/i.test(segs[0])) segs.shift();
+  if (segs.length > 1) return {};
   const raw = (q || segs[0] || '').replace(/^@/, '').trim();
   if (!raw) return {};
   return USER_RE.test(raw) ? { user: raw } : { bad: raw };
@@ -839,6 +1145,7 @@ function route() {
     history.replaceState({}, '', BASE);
   } else {
     setStatus('');
+    if (location.pathname !== BASE) history.replaceState({}, '', BASE);
   }
   homeUser.focus();
 }

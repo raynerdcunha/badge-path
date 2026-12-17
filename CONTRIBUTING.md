@@ -17,6 +17,8 @@ node run-all.js
 npm test
 ```
 
+If you have `make`, `make start` and `make test` run the same two commands.
+
 `npm test` lists the test files one by one on purpose. Node's test runner only understands patterns like `server/test/*.test.js` from Node 21 onwards, so a pattern would fail on Node 20. When you add a test file, add it to the `test` script in `package.json`.
 
 ## How the project is built
@@ -30,7 +32,7 @@ Nothing needs installing, nothing needs updating, and there is no package that c
 GitHub has no public API for achievements. The profile page and the achievement pages are the only public source, so `server/src/github.js` reads them and checks the shape of what it finds. If GitHub changes a page, the parser returns nothing instead of wrong numbers. Parser tests live in `server/test/github.test.js`.
 
 **Why do the local server and the Vercel function share one lookup?**
-`server/server.js` and `api/badges.js` both call `lookup()` in `server/src/github.js`, so the numbers are identical. Both also use the same username check and the same rate limiter, so keep those in step if you change one.
+`server/server.js` and `api/badges.js` both call `lookup()` in `server/src/github.js`, so the numbers are identical. Both also use the same username check, so keep it in step if you change one. The browser repeats the GitHub API part of that lookup in `loadApiParts()` in `web/app.js`, so a change to how stars, languages or top repositories are counted in `gather()` has to be made in both places.
 
 **Why does the cache keep old results?**
 If GitHub is down, a recent result is more useful than an error. It is capped at six hours (`maxStaleMs` in `server/src/cache.js`). After a failure the server also waits a minute before asking GitHub again, so a broken request cannot hammer GitHub.
@@ -40,8 +42,8 @@ Some achievements cannot be counted from public data. The README lists them. The
 
 ### Search and AI discovery
 
-**Why `robots.txt`, `sitemap.xml`, `llms.txt` and structured data?**
-They tell search engines and AI tools what the site is. The home page names its preferred address (canonical) and carries a short description and structured data. `/api/` is closed to crawlers because it only returns data. Keep the description near 155 characters, because search engines cut it off.
+**Why `robots.txt` and structured data?**
+They tell search engines what the site is. The home page names its preferred address (canonical) and carries a short description and structured data. `/api/` is closed to crawlers because it only returns data. Keep the description near 155 characters, because search engines cut it off.
 
 ### Accessibility
 
@@ -56,17 +58,11 @@ GitHub recognises the license by comparing the file with the standard MIT text, 
 **Why do the repo-only files stay out of the deployed site?**
 `.vercelignore` lists the tests, the community files and `.github/` so they are not uploaded with the deployment.
 
-### How problems were tackled
-
-- **Check the live site, not just the local copy.** Headers and redirects only show up after deployment, so each change was re-tested on the real site.
-- **Verify a claim before acting on it.** Several automated reviews contained wrong claims. Each point was checked against the code first, and the false ones were dropped.
-- **Check the repo after every push.** Read it back to make sure the files landed.
-- **Copy changed files over; never replace the whole folder.** Replacing a folder with a zip deletes everything the zip leaves out.
-
 ### Quick re-check after any change
 
 1. `npm test` passes.
 2. The home page and a profile such as `/torvalds` load with no broken images.
-3. `/api/badges?user=bad..name` returns 400, and `/api/health` returns 200.
-4. `/robots.txt`, `/sitemap.xml` and `/.well-known/security.txt` open as plain text.
+3. `/api/badges?user=bad..name` and `/api/badges?user=octocat&x=1` return 400, `/api/health` returns 200, and an unknown path such as `/api/nope` returns 404.
+4. `/robots.txt` and `/.well-known/security.txt` open as plain text.
 5. The page still carries the Content-Security-Policy header and works with it.
+6. An address that is not a page, such as `/x.png` or `/bad..name`, returns to the home page.

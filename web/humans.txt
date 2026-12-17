@@ -1,10 +1,10 @@
-/* TEAM */
-Name: Rayner Dcunha
-Role: Design and development
-Site: https://www.raynerdcunha.com
-GitHub: https://github.com/raynerdcunha
+/* PROJECT */
+Name: Badgepath
+Owner: GitHub account raynerdcunha
+Source: https://github.com/raynerdcunha/badge-path
+License: MIT
 
 /* SITE */
-Built with: HTML, CSS, JavaScript, Node.js (no dependencies)
-Hosting: Vercel
-Source: https://github.com/raynerdcunha/badge-path
+Last update: 2026/12/13
+Language: English
+Standards: HTML5, CSS3, JavaScript
