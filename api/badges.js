@@ -1,9 +1,7 @@
 'use strict';
 // Vercel serverless function: GET /api/badges?user=<name>. Same lookup code as server/server.js.
 const { lookup } = require('../server/src/github');
-
-
-const USERNAME = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+const { USERNAME } = require('../server/server');
 
 module.exports = async (req, res) => {
   const send = (status, body, cache) => {
