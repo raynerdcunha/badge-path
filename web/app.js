@@ -455,7 +455,7 @@ function renderNotice(data) {
   noticeEl.hidden = false;
   const body = el('div', 'nbody');
   body.appendChild(el('b', null, n.kind === 'rate_limit'
-    ? (n.source === 'browser' ? 'GitHub request limit reached for your connection.' : 'GitHub request limit reached.')
+    ? 'GitHub request limit reached.'
     : 'GitHub did not answer for some details.'));
   const timer = el('span', 'ntimer');
   timer.id = 'noticeTimer';
@@ -724,204 +724,9 @@ const liveEl = $('live'), liveText = $('liveText'), liveBtn = $('liveBtn');
 let seq = 0, liveTimer = null, lastFetchAt = 0, lastOkAt = 0, lastJson = '', lastData = null;
 let paused = false, failures = 0, refreshing = false;
 
-const SERVER_QUOTA = 5;
-const HOUR_MS = 36e5;
-const COUNTS_MS = 20e3;
-const apiCache = new Map();
-const countsCache = new Map();
-let serverMode = false;
-
-function serverList() {
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem('bp-server') || '[]'); } catch (e) { list = []; }
-  const now = Date.now();
-  return Array.isArray(list) ? list.filter((x) => x && typeof x.u === 'string' && now - x.t < HOUR_MS) : [];
-}
-
-function serverUsed(user) {
-  return serverList().some((x) => x.u === user.toLowerCase());
-}
-
-function serverLeft() {
-  return Math.max(0, SERVER_QUOTA - serverList().length);
-}
-
-function useServerFor(user) {
-  const list = serverList();
-  if (!list.some((x) => x.u === user.toLowerCase())) list.push({ u: user.toLowerCase(), t: Date.now() });
-  try { localStorage.setItem('bp-server', JSON.stringify(list)); } catch (e) { /* storage unavailable */ }
-  serverMode = true;
-}
-
-async function ghJson(url) {
-  const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
-  const out = r.headers.get('x-ratelimit-remaining') === '0';
-  if (r.status === 429 || (r.status === 403 && out)) {
-    const after = Number(r.headers.get('retry-after'));
-    const reset = Number(r.headers.get('x-ratelimit-reset'));
-    const secs = after > 0 ? after : reset > 0 ? Math.max(1, reset - Math.floor(Date.now() / 1000)) : 60;
-    const err = new Error('GitHub request limit reached');
-    err.limited = true;
-    err.retryAfter = Math.min(Math.ceil(secs), 3600);
-    throw err;
-  }
-  if (!r.ok) throw new Error('GitHub ' + r.status);
-  return r.json();
-}
-
-const settle = (p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
-
-async function loadApiParts(user) {
-  const base = 'https://api.github.com/';
-  const prof = await settle(ghJson(base + 'users/' + user));
-  const count = prof.ok ? prof.value.public_repos || 0 : 0;
-  const needed = Math.max(Math.ceil(count / 100), 1);
-  const pages = Math.min(needed, 20);
-  const calls = Array.from({ length: pages }, (_, i) =>
-    settle(ghJson(base + 'users/' + user + '/repos?per_page=100&type=owner&page=' + (i + 1))));
-  const rest = await Promise.all(calls);
-
-  const out = { profile: null, stats: {}, languages: [], topRepos: [], notice: null };
-  const failed = [];
-  const waits = [];
-  const note = (name, r) => {
-    if (r.ok) return;
-    if (name) failed.push(name);
-    if (r.error && r.error.limited) waits.push(r.error.retryAfter);
-  };
-  note('profile', prof);
-  note('repos', rest[0]);
-  rest.slice(1).forEach((r) => note(null, r));
-
-  if (prof.ok) {
-    const p = prof.value;
-    out.profile = {
-      login: p.login, name: p.name, bio: p.bio, location: p.location, avatar: p.avatar_url,
-      followers: p.followers, following: p.following, createdAt: p.created_at,
-    };
-    out.stats.publicRepos = p.public_repos;
-    out.stats.followers = p.followers;
-  }
-
-  if (rest[0].ok) {
-    const own = rest.filter((r) => r.ok).flatMap((r) => r.value).filter((r) => !r.fork);
-    const partial = rest.some((r) => !r.ok) || needed > pages || (!prof.ok && rest[0].value.length === 100);
-    out.stats.maxRepoStars = own.reduce((m, r) => Math.max(m, r.stargazers_count || 0), 0);
-    out.stats.totalStars = own.reduce((s, r) => s + (r.stargazers_count || 0), 0);
-    out.stats.totalStarsPartial = partial;
-    const langs = new Map();
-    own.forEach((r) => r.language && langs.set(r.language, (langs.get(r.language) || 0) + 1));
-    out.languages = [...langs].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count);
-    out.topRepos = own
-      .sort((a, b) =>
-        (b.stargazers_count - a.stargazers_count) ||
-        (!!b.description - !!a.description) ||
-        (new Date(b.pushed_at) - new Date(a.pushed_at)))
-      .slice(0, 3)
-      .map((r) => ({
-        name: r.name, stars: r.stargazers_count, language: r.language,
-        description: r.description, url: r.html_url,
-      }));
-  } else {
-    out.stats.maxRepoStars = null;
-    out.stats.totalStars = null;
-  }
-
-  if (failed.length) {
-    out.notice = {
-      kind: waits.length ? 'rate_limit' : 'unavailable',
-      retryAfter: waits.length ? Math.max(10, ...waits) : null,
-      missing: failed,
-      source: 'browser',
-    };
-  }
-  return out;
-}
-
-async function loadCounts(user) {
-  const url = 'https://api.github.com/search/issues?per_page=1&q=author:' + user + '+type:pr+is:merged';
-  const [merged, yolo] = await Promise.all([
-    settle(ghJson(url)),
-    settle(ghJson(url + '+review:none')),
-  ]);
-  const failed = [];
-  const waits = [];
-  [['merged', merged], ['yolo', yolo]].forEach(([name, r]) => {
-    if (r.ok) return;
-    failed.push(name);
-    if (r.error && r.error.limited) waits.push(r.error.retryAfter);
-  });
-  return {
-    stats: {
-      mergedPRs: merged.ok ? merged.value.total_count : null,
-      yoloPRs: yolo.ok ? yolo.value.total_count : null,
-    },
-    notice: failed.length ? {
-      kind: waits.length ? 'rate_limit' : 'unavailable',
-      retryAfter: waits.length ? Math.max(10, ...waits) : null,
-      missing: failed,
-      source: 'browser',
-    } : null,
-  };
-}
-
-function lifetime(notice, quietMs) {
-  if (!notice) return quietMs;
-  return notice.retryAfter ? notice.retryAfter * 1000 : 60e3;
-}
-
-function fromCache(map, key, now) {
-  const hit = map.get(key);
-  if (!hit || now >= hit.until) return null;
-  const n = hit.value.notice;
-  if (!n || !n.retryAfter) return hit.value;
-  const left = Math.max(1, Math.ceil((hit.until - now) / 1000));
-  return Object.assign({}, hit.value, { notice: Object.assign({}, n, { retryAfter: left }) });
-}
-
-async function cachedLoad(map, key, quietMs, load) {
-  const now = Date.now();
-  const hit = fromCache(map, key, now);
-  if (hit) return hit;
-  const value = await load();
-  map.set(key, { value, until: now + lifetime(value.notice, quietMs) });
-  return value;
-}
-
-function joinParts(parts, counts) {
-  const notices = [parts.notice, counts.notice].filter(Boolean);
-  const notice = notices.length ? {
-    kind: notices.some((n) => n.kind === 'rate_limit') ? 'rate_limit' : 'unavailable',
-    retryAfter: notices.some((n) => n.retryAfter) ? Math.max(...notices.map((n) => n.retryAfter || 0)) : null,
-    missing: [...new Set(notices.flatMap((n) => n.missing))],
-    source: 'browser',
-  } : null;
-  return Object.assign({}, parts, { stats: Object.assign({}, parts.stats, counts.stats), notice });
-}
-
-async function browserApi(user) {
-  const key = user.toLowerCase();
-  const [parts, counts] = await Promise.all([
-    cachedLoad(apiCache, key, HOUR_MS, () => loadApiParts(user)),
-    cachedLoad(countsCache, key, COUNTS_MS, () => loadCounts(user)),
-  ]);
-  return joinParts(parts, counts);
-}
-
-function mergeApi(data, api) {
-  return Object.assign({}, data, {
-    profile: api.profile,
-    stats: Object.assign({}, data.stats, api.stats),
-    languages: api.languages,
-    topRepos: api.topRepos,
-    notice: api.notice || data.notice || null,
-  });
-}
-
-// A failed connection (server down, offline) is reported as one clear message.
-async function fetchApi(user, skip) {
+async function fetchApi(user) {
   try {
-    return await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user) + skip);
+    return await fetch((window.API_BASE || '') + '/api/badges?user=' + encodeURIComponent(user));
   } catch (e) {
     throw new Error('Cannot reach the API server.');
   }
@@ -929,23 +734,14 @@ async function fetchApi(user, skip) {
 
 async function fetchData(user) {
   await loadCatalog();
-  const skip = serverMode ? '' : '&api=skip';
-  const r = await fetchApi(user, skip);
+  const r = await fetchApi(user);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const err = new Error(data.error || 'Request failed (' + r.status + ')');
     err.status = r.status;
     throw err;
   }
-  if (serverMode) return data;
-  const merged = mergeApi(data, await browserApi(user));
-  const limited = merged.notice && merged.notice.kind === 'rate_limit' && merged.notice.source === 'browser';
-  if (!limited || serverLeft() === 0) return merged;
-  useServerFor(user);
-  const r2 = await fetchApi(user, '');
-  const full = await r2.json().catch(() => ({}));
-  if (!r2.ok) return merged;
-  return full;
+  return data;
 }
 
 // If GitHub's API hiccups, keep showing the last known numbers instead of blanking them.
@@ -1046,7 +842,6 @@ async function run(user, push) {
   busy(true);
   setStatus('Checking ' + user + '...');
   stopLive();
-  serverMode = serverUsed(user);
   try {
     const data = await fetchData(user);
     if (mine !== seq) return;
